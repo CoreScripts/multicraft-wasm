@@ -26,84 +26,6 @@ mkdir -p "$OUT/games" "$OUT/textures/base" "$OUT/client/shaders/Irrlicht/Common"
 echo "==> Staging /game/builtin"
 cp -a "$MULTICRAFT_SRC/builtin" "$OUT/builtin"
 
-# VoxeLibre's mods call a couple of Luanti APIs added after this MultiCraft
-# engine fork. Provide compatible implementations in Lua before mods load.
-cat > "$OUT/builtin/common/wasm_compat.lua" <<'LUA'
-if not core.get_mapgen_edges then
-	function core.get_mapgen_edges(mapgen_limit, chunksize)
-		local blocksize = core.MAP_BLOCKSIZE or 16
-		local max_limit = core.MAX_MAP_GENERATION_LIMIT or core.MAP_GENERATION_LIMIT or 31000
-		local limit = tonumber(mapgen_limit) or
-			tonumber(core.get_mapgen_setting("mapgen_limit")) or 31000
-		if limit < 0 then
-			limit = 0
-		elseif limit > max_limit then
-			limit = max_limit
-		end
-		local limit_b = math.floor(limit / blocksize)
-		local limit_min = -limit_b * blocksize
-		local limit_max = (limit_b + 1) * blocksize - 1
-		local default_cs = tonumber(core.get_mapgen_setting("chunksize")) or 5
-		local cs = {x = default_cs, y = default_cs, z = default_cs}
-		if type(chunksize) == "number" then
-			cs.x, cs.y, cs.z = chunksize, chunksize, chunksize
-		elseif type(chunksize) == "table" then
-			cs.x = tonumber(chunksize.x) or default_cs
-			cs.y = tonumber(chunksize.y) or default_cs
-			cs.z = tonumber(chunksize.z) or default_cs
-		end
-		local function calculate(csize)
-			local ccoff_b = -math.floor(csize / 2)
-			local csize_n = csize * blocksize
-			local ccmin = ccoff_b * blocksize
-			local ccmax = ccmin + csize_n - 1
-			local ccfmin = ccmin - blocksize
-			local ccfmax = ccmax + blocksize
-			local numcmin = math.max(math.floor((ccfmin - limit_min) / csize_n), 0)
-			local numcmax = math.max(math.floor((limit_max - ccfmax) / csize_n), 0)
-			return ccmin - numcmin * csize_n, ccmax + numcmax * csize_n
-		end
-		local minx, maxx = calculate(cs.x)
-		local miny, maxy = calculate(cs.y)
-		local minz, maxz = calculate(cs.z)
-		return {x = minx, y = miny, z = minz}, {x = maxx, y = maxy, z = maxz}
-	end
-end
-if not core.get_mapgen_chunksize then
-	function core.get_mapgen_chunksize()
-		local cs = tonumber(core.get_mapgen_setting("chunksize")) or 5
-		return {x = cs, y = cs, z = cs}
-	end
-end
-if not core.get_game_info then
-	function core.get_game_info()
-		local id = ""
-		local worldpath = core.get_worldpath and core.get_worldpath() or nil
-		if worldpath then
-			local world_mt = Settings(worldpath .. DIR_DELIM .. "world.mt")
-			id = world_mt:get("gameid") or ""
-		end
-		if id == "" then
-			id = core.settings:get("default_game") or ""
-		end
-		local share = core.get_builtin_path():gsub("builtin[/\\]*$", "")
-		local path = share .. "games" .. DIR_DELIM .. id
-		local conf = Settings(path .. DIR_DELIM .. "game.conf")
-		return {
-			id = id,
-			path = path,
-			title = conf:get("title") or id,
-			description = conf:get("description") or "",
-			author = conf:get("author") or "",
-			version = conf:get("version") or "",
-			release = tonumber(conf:get("release")) or 0,
-		}
-	end
-end
-LUA
-printf '\ndofile(core.get_builtin_path() .. "common" .. DIR_DELIM .. "wasm_compat.lua")\n' \
-	>> "$OUT/builtin/game/init.lua"
-
 echo "==> Staging /game/fonts"
 cp -a "$MULTICRAFT_SRC/fonts" "$OUT/fonts"
 
@@ -161,6 +83,122 @@ if [ ! -f "$VOXELIBRE_DIR/game.conf" ] || [ ! -d "$VOXELIBRE_DIR/mods" ]; then
 	echo "VoxeLibre staging is incomplete (missing game.conf or mods/)" >&2
 	exit 1
 fi
+
+# VoxeLibre's mods call a couple of Luanti APIs added after this MultiCraft
+# engine fork, and read game.conf outside any mod path (which this engine's
+# mod security blocks). Provide compatible Lua implementations before mods load.
+GAME_TITLE="$(sed -n 's/^[[:space:]]*title[[:space:]]*=[[:space:]]*//p' "$VOXELIBRE_DIR/game.conf" | head -n 1 | tr -d '\r')"
+GAME_DESCRIPTION="$(sed -n 's/^[[:space:]]*description[[:space:]]*=[[:space:]]*//p' "$VOXELIBRE_DIR/game.conf" | head -n 1 | tr -d '\r')"
+GAME_VERSION="$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*//p' "$VOXELIBRE_DIR/game.conf" | head -n 1 | tr -d '\r')"
+lua_escape() {
+	sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+cat > "$OUT/builtin/common/voxelibre_game_conf.lua" <<LUA
+return {
+	title = "$(printf '%s' "$GAME_TITLE" | lua_escape)",
+	description = "$(printf '%s' "$GAME_DESCRIPTION" | lua_escape)",
+	version = "$(printf '%s' "$GAME_VERSION" | lua_escape)",
+}
+LUA
+cat > "$OUT/builtin/common/wasm_compat.lua" <<'LUA'
+if not core.get_mapgen_edges then
+	function core.get_mapgen_edges(mapgen_limit, chunksize)
+		local blocksize = core.MAP_BLOCKSIZE or 16
+		local max_limit = core.MAX_MAP_GENERATION_LIMIT or core.MAP_GENERATION_LIMIT or 31000
+		local limit = tonumber(mapgen_limit) or
+			tonumber(core.get_mapgen_setting("mapgen_limit")) or 31000
+		if limit < 0 then
+			limit = 0
+		elseif limit > max_limit then
+			limit = max_limit
+		end
+		local limit_b = math.floor(limit / blocksize)
+		local limit_min = -limit_b * blocksize
+		local limit_max = (limit_b + 1) * blocksize - 1
+		local default_cs = tonumber(core.get_mapgen_setting("chunksize")) or 5
+		local cs = {x = default_cs, y = default_cs, z = default_cs}
+		if type(chunksize) == "number" then
+			cs.x, cs.y, cs.z = chunksize, chunksize, chunksize
+		elseif type(chunksize) == "table" then
+			cs.x = tonumber(chunksize.x) or default_cs
+			cs.y = tonumber(chunksize.y) or default_cs
+			cs.z = tonumber(chunksize.z) or default_cs
+		end
+		local function calculate(csize)
+			local ccoff_b = -math.floor(csize / 2)
+			local csize_n = csize * blocksize
+			local ccmin = ccoff_b * blocksize
+			local ccmax = ccmin + csize_n - 1
+			local ccfmin = ccmin - blocksize
+			local ccfmax = ccmax + blocksize
+			local numcmin = math.max(math.floor((ccfmin - limit_min) / csize_n), 0)
+			local numcmax = math.max(math.floor((limit_max - ccfmax) / csize_n), 0)
+			return ccmin - numcmin * csize_n, ccmax + numcmax * csize_n
+		end
+		local minx, maxx = calculate(cs.x)
+		local miny, maxy = calculate(cs.y)
+		local minz, maxz = calculate(cs.z)
+		return {x = minx, y = miny, z = minz}, {x = maxx, y = maxy, z = maxz}
+	end
+end
+if not core.get_mapgen_chunksize then
+	function core.get_mapgen_chunksize()
+		local cs = tonumber(core.get_mapgen_setting("chunksize")) or 5
+		return {x = cs, y = cs, z = cs}
+	end
+end
+local game_conf_values = dofile(core.get_builtin_path() .. "common" .. DIR_DELIM ..
+	"voxelibre_game_conf.lua")
+local share = core.get_builtin_path():gsub("builtin[/\\]*$", "")
+local game_id = core.settings:get("default_game") or "voxelibre"
+if game_id == "" then game_id = "voxelibre" end
+local game_path = share .. "games" .. DIR_DELIM .. game_id
+local game_conf_path = game_path .. DIR_DELIM .. "game.conf"
+local function game_conf_view()
+	return {
+		get = function(_, key) return game_conf_values[key] end,
+		get_bool = function(_, key, default)
+			local value = game_conf_values[key]
+			if value == nil then return default end
+			return value == "true" or value == "1" or value == "yes"
+		end,
+		get_names = function(_)
+			local names = {}
+			for key in pairs(game_conf_values) do names[#names + 1] = key end
+			return names
+		end,
+		to_table = function(_)
+			local result = {}
+			for key, value in pairs(game_conf_values) do result[key] = value end
+			return result
+		end,
+	}
+end
+if not core.get_game_info then
+	function core.get_game_info()
+		return {
+			id = game_id,
+			path = game_path,
+			title = game_conf_values.title or game_id,
+			description = game_conf_values.description or "",
+			author = game_conf_values.author or "",
+			version = game_conf_values.version or "",
+			release = 0,
+		}
+	end
+end
+if type(Settings) == "function" then
+	local NativeSettings = Settings
+	Settings = function(filename, ...)
+		if filename == game_conf_path then
+			return game_conf_view()
+		end
+		return NativeSettings(filename, ...)
+	end
+end
+LUA
+printf '\ndofile(core.get_builtin_path() .. "common" .. DIR_DELIM .. "wasm_compat.lua")\n' \
+	>> "$OUT/builtin/game/init.lua"
 
 printf 'voxelibre\n' > "$OUT/.default_game"
 

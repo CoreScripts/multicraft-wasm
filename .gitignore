@@ -7,3 +7,8 @@ src/
 __pycache__/
 *.pyc
 .DS_Store
+smoke-test.log
+smoke-test.png
+node_modules/
+package.json
+package-lock.json

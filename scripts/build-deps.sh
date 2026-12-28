@@ -16,7 +16,7 @@ DOWNLOAD_DIR="$BUILD_DIR/downloads"
 IRRLICHT_DIR="$ROOT/deps/irrlicht"
 JOBS="${JOBS:-$(nproc)}"
 
-mkdir -p "$BUILD_DIR" "$DEPS_PREFIX" "$DOWNLOAD_DIR"
+mkdir -p "$BUILD_DIR" "$DEPS_PREFIX/include" "$DEPS_PREFIX/lib" "$DOWNLOAD_DIR"
 
 if ! command -v emcc >/dev/null 2>&1; then
 	echo "emcc not found in PATH; activate emsdk first" >&2
@@ -55,8 +55,7 @@ tar -xzf "$ZLIB_TAR" -C "$BUILD_DIR"
 		emcc -O3 -DHAVE_UNISTD_H -I.. -c "../$src.c" -o "$src.o"
 	done
 	emar rcs "$DEPS_PREFIX/lib/libz.a" ./*.o
-	mkdir -p "$DEPS_PREFIX/include"
-	cp zconf.h zlib.h "$DEPS_PREFIX/include/" 2>/dev/null || cp ../zconf.h ../zlib.h "$DEPS_PREFIX/include/"
+	cp ../zconf.h ../zlib.h "$DEPS_PREFIX/include/"
 )
 
 echo "==> Building libjpeg-turbo $LIBJPEG_TURBO_VERSION for wasm32"

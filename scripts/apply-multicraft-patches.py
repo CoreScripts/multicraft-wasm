@@ -1874,6 +1874,25 @@ bool EmergeThread::runOne()
 # guiEngine.cpp: menu bypassed in this milestone; keep its waits non-blocking
 # ---------------------------------------------------------------------------
 
+def patch_l_http_h(t: str) -> str:
+    t = replace(
+        t,
+        """public:
+	static void Initialize(lua_State *L, int top);
+	static void InitializeAsync(lua_State *L, int top);
+	static void read_http_fetch_request(lua_State *L, HTTPFetchRequest &req);""",
+        """public:
+	static void Initialize(lua_State *L, int top);
+	static void InitializeAsync(lua_State *L, int top);
+	static void read_http_fetch_request(lua_State *L, HTTPFetchRequest &req);
+#if !USE_CURL
+	static int l_set_http_api_lua(lua_State *L);
+	static int l_request_http_api(lua_State *L);
+#endif""",
+    )
+    return t
+
+
 def patch_l_http(t: str) -> str:
     t = replace(
         t,
@@ -1887,9 +1906,50 @@ void ModApiHttp::read_http_fetch_request(lua_State *L, HTTPFetchRequest &req)
 	(void)L;
 	(void)req;
 }
+
+int ModApiHttp::l_set_http_api_lua(lua_State *L)
+{
+	NO_MAP_LOCK_REQUIRED;
+	luaL_checktype(L, 1, LUA_TFUNCTION);
+	lua_rawseti(L, LUA_REGISTRYINDEX, CUSTOM_RIDX_HTTP_API_LUA);
+	return 0;
+}
+
+int ModApiHttp::l_request_http_api(lua_State *L)
+{
+	NO_MAP_LOCK_REQUIRED;
+	// ENABLE_CURL=OFF: no HTTP backend, so mods get nil.
+	lua_pushnil(L);
+	return 1;
+}
 #endif
 
 void ModApiHttp::Initialize(lua_State *L, int top)""",
+    )
+    t = replace(
+        t,
+        """	if (isMainmenu) {
+		API_FCT(get_http_api);
+	} else {
+		API_FCT(request_http_api);
+		API_FCT(set_http_api_lua);
+	}
+
+#endif
+}""",
+        """	if (isMainmenu) {
+		API_FCT(get_http_api);
+	} else {
+		API_FCT(request_http_api);
+		API_FCT(set_http_api_lua);
+	}
+
+#else
+	// Keep the builtin HTTP API hooks available with ENABLE_CURL=OFF.
+	API_FCT(request_http_api);
+	API_FCT(set_http_api_lua);
+#endif
+}""",
     )
     return t
 
@@ -1945,6 +2005,7 @@ patch("src/threading/sdl_semaphore.cpp", patch_sdl_semaphore_cpp)
 patch("src/server.cpp", patch_server_cpp)
 patch("src/emerge.h", patch_emerge_h)
 patch("src/emerge.cpp", patch_emerge_cpp)
+patch("src/script/lua_api/l_http.h", patch_l_http_h)
 patch("src/script/lua_api/l_http.cpp", patch_l_http)
 patch("src/gui/guiEngine.cpp", patch_guiengine)
 

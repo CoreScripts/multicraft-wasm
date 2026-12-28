@@ -63,6 +63,8 @@ emcmake cmake -S "$SRC" -B "$BUILD" -G "Unix Makefiles" \
 	-DCUSTOM_SHAREDIR=/game \
 	-DCUSTOM_LOCALEDIR=/game/locale \
 	-DIRRLICHT_SOURCE_DIR="$IRRLICHT_DIR" \
+	-DIRRLICHT_INCLUDE_DIR="$IRRLICHT_DIR/include" \
+	-DIRRLICHT_LIBRARY="$IRRLICHT_DIR/lib/Linux/libIrrlicht.a" \
 	-DSQLITE3_INCLUDE_DIR="$PREFIX/include" \
 	-DSQLITE3_LIBRARY="$PREFIX/lib/libsqlite3.a" \
 	-DZSTD_INCLUDE_DIR="$PREFIX/include" \

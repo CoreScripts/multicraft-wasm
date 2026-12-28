@@ -88,17 +88,19 @@ try {
   page.on('console', (msg) => {
     const text = `[console.${msg.type()}] ${msg.text()}`;
     browserLogs.push(text);
-    log(text);
   });
   page.on('pageerror', (err) => {
     const text = `[pageerror] ${err && (err.stack || err.message) ? (err.stack || err.message) : err}`;
     browserLogs.push(text);
-    log(text);
   });
   page.on('requestfailed', (req) => {
     const text = `[requestfailed] ${req.url()} ${req.failure() ? req.failure().errorText : ''}`;
     browserLogs.push(text);
-    log(text);
+  });
+  let pageCrashed = false;
+  page.on('crash', () => {
+    pageCrashed = true;
+    browserLogs.push('[page.crash] Renderer process crashed');
   });
 
   await page.goto(url, { waitUntil: 'load', timeout: 120000 });
@@ -129,7 +131,17 @@ try {
   const start = Date.now();
   let state = null;
   while (Date.now() - start < 180000) {
-    state = await inspect();
+    if (pageCrashed) {
+      state = Object.assign({}, state || {}, { hidden: false, fatal: true });
+      break;
+    }
+    try {
+      state = await inspect();
+    } catch (err) {
+      browserLogs.push(`[inspect.error] ${err && (err.message || err)}`);
+      state = Object.assign({}, state || {}, { hidden: false, fatal: true });
+      break;
+    }
     if (state.hidden || state.statusError || state.fatal) {
       break;
     }
@@ -137,9 +149,14 @@ try {
   }
 
   // Give the first real game frame time to run (and catch crashes after load).
-  if (state && state.hidden && !state.fatal) {
+  if (state && state.hidden && !state.fatal && !pageCrashed) {
     await page.waitForTimeout(5000);
-    state = await inspect();
+    try {
+      state = pageCrashed ? Object.assign({}, state, { fatal: true }) : await inspect();
+    } catch (err) {
+      browserLogs.push(`[inspect.error] ${err && (err.message || err)}`);
+      state = Object.assign({}, state, { fatal: true });
+    }
   }
 
   log('=== SMOKE STATE ===');
@@ -152,21 +169,43 @@ try {
   }, null, 2));
   if (state && state.debugText) {
     log('=== DEBUG LOG ===');
-    log(state.debugText.slice(-16000));
+    log(state.debugText.slice(-20000));
   }
   if (state && state.bodyText) {
     log('=== BODY TEXT ===');
     log(state.bodyText.slice(-4000));
   }
 
+  // Print a concise, readable slice of browser logs (dedupe repeated WebGL warnings).
+  log('=== FILTERED BROWSER LOGS ===');
+  const seen = new Map();
+  const interesting = [];
+  for (const line of browserLogs) {
+    if (/vertexAttribPointer|no buffer is bound to enabled attribute|too many errors/i.test(line)) {
+      const key = line.slice(0, 120);
+      seen.set(key, (seen.get(key) || 0) + 1);
+      continue;
+    }
+    if (/error|fail|abort|exception|GLSL|shader|crash|pageerror|requestfailed|Module\.print/i.test(line)) {
+      interesting.push(line);
+    }
+  }
+  for (const [line, count] of seen) {
+    log(`${line} (x${count})`);
+  }
+  for (const line of interesting.slice(-160)) {
+    log(line);
+  }
+  log(`Total browser log lines: ${browserLogs.length}`);
+
   try {
     await page.screenshot({ path: screenshotFile, fullPage: false });
     log(`Saved screenshot to ${screenshotFile}`);
   } catch (err) {
-    log(`Screenshot failed: ${err}`);
+    log(`Screenshot failed: ${err && (err.message || err)}`);
   }
 
-  const passed = !!(state && state.hidden && !state.statusError && !state.fatal);
+  const passed = !!(state && state.hidden && !state.statusError && !state.fatal && !pageCrashed);
   log(`SMOKE TEST: ${passed ? 'PASS' : 'FAIL'}`);
   exitCode = passed ? 0 : 1;
 } catch (err) {

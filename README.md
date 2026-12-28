@@ -42,7 +42,8 @@ Emscripten static library copied to `deps/irrlicht/lib/Linux/libIrrlicht.a`.
   `.wasm`/`.data` bundle into `dist/`.
 - `web/shell.html` — dark browser shell mounting IDBFS at `/save` and syncing
   it on load, on world saves, periodically, and on `visibilitychange`/
-  `pagehide`.
+  `pagehide`. Append `?trace=1` to the page URL to log startup and frame
+  milestones into the on-screen Debug panel.
 
 ## Build configuration
 

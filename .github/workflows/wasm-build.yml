@@ -102,8 +102,6 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Run WASM browser smoke test
-        env:
-          DEBUG: pw:browser
         run: node scripts/smoke-test.mjs site smoke-test.log smoke-test.png
 
       - name: Upload smoke test output

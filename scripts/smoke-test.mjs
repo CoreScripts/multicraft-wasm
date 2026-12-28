@@ -67,7 +67,7 @@ try {
     server.listen(0, '127.0.0.1', resolve);
   });
   const port = server.address().port;
-  const url = `http://127.0.0.1:${port}/index.html?trace=1`;
+  const url = `http://127.0.0.1:${port}/index.html`;
   log(`Serving ${siteDir} at ${url}`);
 
   browser = await chromium.launch({
@@ -80,7 +80,6 @@ try {
       '--use-gl=angle',
       '--use-angle=swiftshader',
       '--enable-webgl',
-      '--enable-logging=stderr',
     ],
   });
   const context = await browser.newContext({ viewport: { width: 1024, height: 768 } });

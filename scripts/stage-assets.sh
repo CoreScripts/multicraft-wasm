@@ -26,6 +26,61 @@ mkdir -p "$OUT/games" "$OUT/textures/base" "$OUT/client/shaders/Irrlicht/Common"
 echo "==> Staging /game/builtin"
 cp -a "$MULTICRAFT_SRC/builtin" "$OUT/builtin"
 
+# VoxeLibre's findbiome mod calls minetest.get_mapgen_edges(), added after this
+# MultiCraft engine fork. Provide the same calculation in Lua before mods load.
+cat > "$OUT/builtin/common/wasm_compat.lua" <<'LUA'
+if not core.get_mapgen_edges then
+	function core.get_mapgen_edges(mapgen_limit, chunksize)
+		local blocksize = core.MAP_BLOCKSIZE or 16
+		local max_limit = core.MAX_MAP_GENERATION_LIMIT or core.MAP_GENERATION_LIMIT or 31000
+		local limit = tonumber(mapgen_limit) or
+			tonumber(core.get_mapgen_setting("mapgen_limit")) or 31000
+		if limit < 0 then
+			limit = 0
+		elseif limit > max_limit then
+			limit = max_limit
+		end
+		local limit_b = math.floor(limit / blocksize)
+		local limit_min = -limit_b * blocksize
+		local limit_max = (limit_b + 1) * blocksize - 1
+		local default_cs = tonumber(core.get_mapgen_setting("chunksize")) or 5
+		local function axis_cs(value)
+			if type(value) == "number" then
+				return value
+			elseif type(value) == "table" then
+				return tonumber(value.x) or default_cs
+			end
+			return default_cs
+		end
+		local cs = {x = default_cs, y = default_cs, z = default_cs}
+		if type(chunksize) == "number" then
+			cs.x, cs.y, cs.z = chunksize, chunksize, chunksize
+		elseif type(chunksize) == "table" then
+			cs.x = tonumber(chunksize.x) or default_cs
+			cs.y = tonumber(chunksize.y) or default_cs
+			cs.z = tonumber(chunksize.z) or default_cs
+		end
+		local function calculate(csize)
+			local ccoff_b = -math.floor(csize / 2)
+			local csize_n = csize * blocksize
+			local ccmin = ccoff_b * blocksize
+			local ccmax = ccmin + csize_n - 1
+			local ccfmin = ccmin - blocksize
+			local ccfmax = ccmax + blocksize
+			local numcmin = math.max(math.floor((ccfmin - limit_min) / csize_n), 0)
+			local numcmax = math.max(math.floor((limit_max - ccfmax) / csize_n), 0)
+			return ccmin - numcmin * csize_n, ccmax + numcmax * csize_n
+		end
+		local minx, maxx = calculate(cs.x)
+		local miny, maxy = calculate(cs.y)
+		local minz, maxz = calculate(cs.z)
+		return {x = minx, y = miny, z = minz}, {x = maxx, y = maxy, z = maxz}
+	end
+end
+LUA
+printf '\ndofile(core.get_builtin_path() .. "common" .. DIR_DELIM .. "wasm_compat.lua")\n' \
+	>> "$OUT/builtin/game/init.lua"
+
 echo "==> Staging /game/fonts"
 cp -a "$MULTICRAFT_SRC/fonts" "$OUT/fonts"
 

@@ -683,6 +683,32 @@ def patch_clientlauncher_cpp(t: str) -> str:
 }""",
     )
 
+    t = replace(
+        t,
+        """		if (!fs::PathExists(worldspec.path)) {
+			error_message = gettext("Provided world path doesn't exist: ")
+					+ worldspec.path;
+			errorstream << error_message << std::endl;
+			return false;
+		}""",
+        """		if (!fs::PathExists(worldspec.path)) {
+#ifdef __EMSCRIPTEN__
+			// First browser run: create the default world in IDBFS before
+			// continuing (loadGameConfAndInitWorld writes world.mt/map_meta.txt).
+			if (start_data.game_spec.isValid()) {
+				loadGameConfAndInitWorld(worldspec.path, "world",
+						start_data.game_spec, false);
+			}
+#endif
+		}
+		if (!fs::PathExists(worldspec.path)) {
+			error_message = gettext("Provided world path doesn't exist: ")
+					+ worldspec.path;
+			errorstream << error_message << std::endl;
+			return false;
+		}""",
+    )
+
     wasm_impl = """
 
 #ifdef __EMSCRIPTEN__

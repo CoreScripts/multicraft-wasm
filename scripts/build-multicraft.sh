@@ -23,6 +23,9 @@ if ! command -v emcc >/dev/null 2>&1; then
 fi
 
 EM_FLAGS_COMMON="-sUSE_SDL=3 -sMIN_WEBGL_VERSION=2 -sUSE_WEBGL2 -fwasm-exceptions -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web"
+# Emscripten's libc++ exposes float math overloads (std::fabs/std::fmax) only
+# through <cmath>; several engine files rely on them being visible.
+EM_CXX_FLAGS="$EM_FLAGS_COMMON -include cmath"
 
 # Emscripten link-time flags requested for this milestone, plus the shell,
 # preloaded assets and runtime options required by the single-threaded main loop.
@@ -37,7 +40,7 @@ emcmake cmake -S "$SRC" -B "$BUILD" -G "Unix Makefiles" \
 	-DCMAKE_AR=emar \
 	-DCMAKE_RANLIB=emranlib \
 	-DCMAKE_C_FLAGS="$EM_FLAGS_COMMON" \
-	-DCMAKE_CXX_FLAGS="$EM_FLAGS_COMMON" \
+	-DCMAKE_CXX_FLAGS="$EM_CXX_FLAGS" \
 	-DCMAKE_EXE_LINKER_FLAGS="$EM_LINK_FLAGS" \
 	-DBUILD_CLIENT=ON \
 	-DBUILD_SERVER=OFF \

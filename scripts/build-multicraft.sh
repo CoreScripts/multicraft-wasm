@@ -78,7 +78,11 @@ emcmake cmake -S "$SRC" -B "$BUILD" -G "Unix Makefiles" \
 	-DFREETYPE_INCLUDE_DIRS="$PREFIX/include/freetype2" \
 	-DWASM_EXTRA_LIBS="$PREFIX/lib/libjpeg.a"
 
-cmake --build "$BUILD" -j"$JOBS"
+if ! cmake --build "$BUILD" -j"$JOBS" 2>&1 | tee "$BUILD/build.log"; then
+	echo "==================== BUILD ERRORS ===================="
+	grep -n -C 4 -E "error:|fatal error|undefined symbol|CMake Error" "$BUILD/build.log" | head -300 || true
+	exit 1
+fi
 
 HTML_PATH="$(find "$BUILD" "$SRC/bin" -maxdepth 3 -name 'multicraft.html' 2>/dev/null | head -n 1 || true)"
 if [ -z "$HTML_PATH" ]; then

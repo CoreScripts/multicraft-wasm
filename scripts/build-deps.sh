@@ -15,6 +15,7 @@ DEPS_PREFIX="${DEPS_PREFIX:-$ROOT/build/wasm-deps}"
 DOWNLOAD_DIR="$BUILD_DIR/downloads"
 IRRLICHT_DIR="$ROOT/deps/irrlicht"
 JOBS="${JOBS:-$(nproc)}"
+WASM_EXC="-fwasm-exceptions"
 
 mkdir -p "$BUILD_DIR" "$DEPS_PREFIX/include" "$DEPS_PREFIX/lib" "$DOWNLOAD_DIR"
 
@@ -52,7 +53,7 @@ tar -xzf "$ZLIB_TAR" -C "$BUILD_DIR"
 	mkdir -p build-wasm
 	cd build-wasm
 	for src in adler32 compress crc32 deflate gzclose gzlib gzread gzwrite infback inffast inflate inftrees trees uncompr zutil; do
-		emcc -O3 -DHAVE_UNISTD_H -I.. -c "../$src.c" -o "$src.o"
+		emcc -O3 $WASM_EXC -DHAVE_UNISTD_H -I.. -c "../$src.c" -o "$src.o"
 	done
 	emar rcs "$DEPS_PREFIX/lib/libz.a" ./*.o
 	cp ../zconf.h ../zlib.h "$DEPS_PREFIX/include/"
@@ -71,7 +72,9 @@ emcmake cmake -S "$BUILD_DIR/libjpeg-turbo-$LIBJPEG_TURBO_VERSION" -B "$BUILD_DI
 	-DWITH_SIMD=OFF \
 	-DWITH_TURBOJPEG=OFF \
 	-DWITH_TOOLS=OFF \
-	-DWITH_TESTS=OFF
+	-DWITH_TESTS=OFF \
+	-DCMAKE_C_FLAGS="$WASM_EXC" \
+	-DCMAKE_CXX_FLAGS="$WASM_EXC"
 cmake --build "$BUILD_DIR/build-libjpeg-turbo" -j"$JOBS"
 cmake --install "$BUILD_DIR/build-libjpeg-turbo"
 
@@ -87,7 +90,9 @@ emcmake cmake -S "$BUILD_DIR/zstd-$ZSTD_VERSION/build/cmake" -B "$BUILD_DIR/buil
 	-DZSTD_BUILD_STATIC=ON \
 	-DZSTD_BUILD_PROGRAMS=OFF \
 	-DZSTD_BUILD_TESTS=OFF \
-	-DZSTD_BUILD_CONTRIB=OFF
+	-DZSTD_BUILD_CONTRIB=OFF \
+	-DCMAKE_C_FLAGS="$WASM_EXC" \
+	-DCMAKE_CXX_FLAGS="$WASM_EXC"
 cmake --build "$BUILD_DIR/build-zstd" -j"$JOBS"
 cmake --install "$BUILD_DIR/build-zstd"
 
@@ -98,7 +103,7 @@ rm -rf "$BUILD_DIR/sqlite-amalgamation-$SQLITE_VERSION"
 unzip -q "$SQLITE_ZIP" -d "$BUILD_DIR"
 (
 	cd "$BUILD_DIR/sqlite-amalgamation-$SQLITE_VERSION"
-	emcc -O3 -c sqlite3.c -o sqlite3.o \
+	emcc -O3 $WASM_EXC -c sqlite3.c -o sqlite3.o \
 		-DSQLITE_THREADSAFE=0 \
 		-DSQLITE_OMIT_LOAD_EXTENSION \
 		-DSQLITE_DEFAULT_MEMSTATUS=0 \
@@ -120,7 +125,9 @@ emcmake cmake -S "$BUILD_DIR/freetype-$FREETYPE_TAG" -B "$BUILD_DIR/build-freety
 	-DFT_DISABLE_BZIP2=TRUE \
 	-DFT_DISABLE_PNG=TRUE \
 	-DFT_DISABLE_HARFBUZZ=TRUE \
-	-DFT_DISABLE_BROTLI=TRUE
+	-DFT_DISABLE_BROTLI=TRUE \
+	-DCMAKE_C_FLAGS="$WASM_EXC" \
+	-DCMAKE_CXX_FLAGS="$WASM_EXC"
 cmake --build "$BUILD_DIR/build-freetype" -j"$JOBS"
 cmake --install "$BUILD_DIR/build-freetype"
 
@@ -143,6 +150,8 @@ emcmake cmake -S "$BUILD_DIR/harfbuzz-$HARFBUZZ_VERSION" -B "$BUILD_DIR/build-ha
 	-DHB_BUILD_UTILS=OFF \
 	-DHB_BUILD_TESTS=OFF \
 	-DHB_BUILD_SUBSET=OFF \
+	-DCMAKE_C_FLAGS="$WASM_EXC" \
+	-DCMAKE_CXX_FLAGS="$WASM_EXC" \
 	-DFREETYPE_INCLUDE_DIRS="$DEPS_PREFIX/include/freetype2;$DEPS_PREFIX/include" \
 	-DFREETYPE_LIBRARY="$DEPS_PREFIX/lib/libfreetype.a"
 cmake --build "$BUILD_DIR/build-harfbuzz" -j"$JOBS"
@@ -161,7 +170,7 @@ echo "==> Building Irrlicht (EDT_OGLES2 / WebGL2, SDL3) for wasm32"
 (
 	cd "$IRRLICHT_DIR/source/Irrlicht"
 	emmake make -j"$JOBS" emscripten NDEBUG=1 MINIZIPOBJ= \
-		CXXFLAGS="-O3 -Wall -pipe -fno-exceptions -fno-rtti -std=gnu++17 -U__STRICT_ANSI__ -sUSE_SDL=3 -DNO_IRR_COMPILE_WITH_ZIP_ENCRYPTION_ -DNO_IRR_COMPILE_WITH_PNG_WRITER_ -I$DEPS_PREFIX/include"
+		CXXFLAGS="-O3 -Wall -pipe -fno-exceptions -fno-rtti -std=gnu++17 -U__STRICT_ANSI__ -sUSE_SDL=3 -fwasm-exceptions -DNO_IRR_COMPILE_WITH_ZIP_ENCRYPTION_ -DNO_IRR_COMPILE_WITH_PNG_WRITER_ -I$DEPS_PREFIX/include"
 )
 mkdir -p "$IRRLICHT_DIR/lib/Linux"
 cp "$IRRLICHT_DIR/lib/emscripten/libIrrlicht.a" "$IRRLICHT_DIR/lib/Linux/libIrrlicht.a"

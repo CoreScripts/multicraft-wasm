@@ -1727,6 +1727,26 @@ bool EmergeThread::runOne()
 # guiEngine.cpp: menu bypassed in this milestone; keep its waits non-blocking
 # ---------------------------------------------------------------------------
 
+def patch_l_http(t: str) -> str:
+    t = replace(
+        t,
+        """#endif
+
+void ModApiHttp::Initialize(lua_State *L, int top)""",
+        """#else
+void ModApiHttp::read_http_fetch_request(lua_State *L, HTTPFetchRequest &req)
+{
+	// ENABLE_CURL=OFF: the main menu still links its download_file helper.
+	(void)L;
+	(void)req;
+}
+#endif
+
+void ModApiHttp::Initialize(lua_State *L, int top)""",
+    )
+    return t
+
+
 def patch_guiengine(t: str) -> str:
     t = replace(
         t,
@@ -1776,6 +1796,7 @@ patch("src/threading/sdl_thread.cpp", patch_sdl_thread_cpp)
 patch("src/server.cpp", patch_server_cpp)
 patch("src/emerge.h", patch_emerge_h)
 patch("src/emerge.cpp", patch_emerge_cpp)
+patch("src/script/lua_api/l_http.cpp", patch_l_http)
 patch("src/gui/guiEngine.cpp", patch_guiengine)
 
 print("All MultiCraft patches applied successfully.")

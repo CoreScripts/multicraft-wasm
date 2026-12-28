@@ -224,6 +224,16 @@ if type(native_get_mod_storage) == "function" then
 		return add_storage_methods(native_get_mod_storage(...))
 	end
 end
+if type(VoxelArea) == "table" and type(VoxelArea.new) == "function" then
+	setmetatable(VoxelArea, {
+		__call = function(self, a, b)
+			if b == nil and type(a) == "table" and a.MinEdge then
+				return self:new(a)
+			end
+			return self:new({MinEdge = a, MaxEdge = b})
+		end,
+	})
+end
 LUA
 printf '\ndofile(core.get_builtin_path() .. "common" .. DIR_DELIM .. "wasm_compat.lua")\n' \
 	>> "$OUT/builtin/game/init.lua"

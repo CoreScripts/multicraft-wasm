@@ -139,18 +139,50 @@
     }
   }
 
-  function mcDebugFormatArg(value) {
+  function mcDebugFormatArg(value, depth) {
+    if (depth === undefined) depth = 0;
     if (typeof value === 'string') return value;
     if (value === undefined) return 'undefined';
     if (value === null) return 'null';
-    if (typeof value === 'object') {
-      try {
-        var json = JSON.stringify(value);
-        if (json !== undefined) return json;
-      } catch (e) {}
-      try { return String(value); } catch (e2) { return '[object]'; }
+    if (typeof value !== 'object') {
+      try { return String(value); } catch (e) { return '[value]'; }
     }
-    try { return String(value); } catch (e) { return '[value]'; }
+    if (depth > 3) return '[object]';
+    try {
+      var name = value.name;
+      var message = value.message;
+      if (typeof name === 'string' || typeof message === 'string') {
+        var errText = (typeof name === 'string' ? name : 'Error') +
+          (typeof message === 'string' && message ? ': ' + message : '');
+        if (value.code !== undefined)
+          errText += ' (code ' + mcDebugFormatArg(value.code, depth + 1) + ')';
+        if (typeof value.stack === 'string' && value.stack)
+          errText += '\n' + value.stack;
+        return errText;
+      }
+      if (typeof value.type === 'string') {
+        var evText = 'Event(' + value.type + ')';
+        if (value.target && value.target.error)
+          evText += ' ' + mcDebugFormatArg(value.target.error, depth + 1);
+        return evText;
+      }
+      var json = JSON.stringify(value);
+      if (json !== undefined && json !== '{}') return json;
+      var keys = [];
+      for (var k in value) {
+        if (Object.prototype.hasOwnProperty.call(value, k)) {
+          keys.push(k + '=' + mcDebugFormatArg(value[k], depth + 1));
+        }
+      }
+      if (keys.length) return '{' + keys.join(', ') + '}';
+      var str = String(value);
+      if (str && str !== '[object Object]') return str;
+      if (value.constructor && value.constructor.name)
+        return '[object ' + value.constructor.name + ']';
+      return '[object]';
+    } catch (e2) {
+      return '[unprintable object]';
+    }
   }
 
   function mcDebugFormatArgs(args) {

@@ -74,6 +74,7 @@ try {
     headless: true,
     args: [
       '--no-sandbox',
+      '--disable-dev-shm-usage',
       '--ignore-gpu-blocklist',
       '--enable-unsafe-swiftshader',
       '--use-gl=angle',

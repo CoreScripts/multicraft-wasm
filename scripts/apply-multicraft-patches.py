@@ -167,11 +167,6 @@ endif()""",
 		message(STATUS "HarfBuzz found.")
 		include_directories(${HARFBUZZ_INCLUDE_DIR})
 	endif()
-	if(EMSCRIPTEN)
-		# HarfBuzz is not part of the first single-threaded WASM dependency set.
-		set(HARFBUZZ_LIBRARY "")
-		set(HARFBUZZ_RASTER_LIBS "")
-	endif()
 	
 	if (USE_HARFBUZZ_RASTER)""",
     )

@@ -76,7 +76,9 @@ emcmake cmake -S "$SRC" -B "$BUILD" -G "Unix Makefiles" \
 	-DZLIB_LIBRARY_DEBUG="$PREFIX/lib/libz.a" \
 	-DFREETYPE_LIBRARY="$PREFIX/lib/libfreetype.a" \
 	-DFREETYPE_INCLUDE_DIRS="$PREFIX/include/freetype2" \
-	-DWASM_EXTRA_LIBS="$PREFIX/lib/libjpeg.a"
+	-DHARFBUZZ_INCLUDE_DIR="$PREFIX/include" \
+	-DHARFBUZZ_LIBRARY="$PREFIX/lib/libharfbuzz.a" \
+	-DWASM_EXTRA_LIBS="$PREFIX/lib/libjpeg.a;$PREFIX/lib/libfreetype.a"
 
 if ! cmake --build "$BUILD" -j"$JOBS" 2>&1 | tee "$BUILD/build.log"; then
 	echo "==================== BUILD ERRORS ===================="

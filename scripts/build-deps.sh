@@ -124,6 +124,30 @@ emcmake cmake -S "$BUILD_DIR/freetype-$FREETYPE_TAG" -B "$BUILD_DIR/build-freety
 cmake --build "$BUILD_DIR/build-freetype" -j"$JOBS"
 cmake --install "$BUILD_DIR/build-freetype"
 
+echo "==> Building HarfBuzz $HARFBUZZ_VERSION for wasm32"
+HB_TAR="$DOWNLOAD_DIR/harfbuzz-$HARFBUZZ_VERSION.tar.xz"
+fetch_tarball "https://github.com/harfbuzz/harfbuzz/releases/download/$HARFBUZZ_VERSION/harfbuzz-$HARFBUZZ_VERSION.tar.xz" "$HB_TAR"
+rm -rf "$BUILD_DIR/harfbuzz-$HARFBUZZ_VERSION"
+tar -xJf "$HB_TAR" -C "$BUILD_DIR"
+PKG_CONFIG_PATH="$DEPS_PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}" \
+emcmake cmake -S "$BUILD_DIR/harfbuzz-$HARFBUZZ_VERSION" -B "$BUILD_DIR/build-harfbuzz" \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_INSTALL_PREFIX="$DEPS_PREFIX" \
+	-DBUILD_SHARED_LIBS=OFF \
+	-DHB_HAVE_FREETYPE=ON \
+	-DHB_HAVE_GLIB=OFF \
+	-DHB_HAVE_ICU=OFF \
+	-DHB_HAVE_GRAPHITE2=OFF \
+	-DHB_HAVE_CAIRO=OFF \
+	-DHB_HAVE_GOBJECT=OFF \
+	-DHB_BUILD_UTILS=OFF \
+	-DHB_BUILD_TESTS=OFF \
+	-DHB_BUILD_SUBSET=OFF \
+	-DFREETYPE_INCLUDE_DIRS="$DEPS_PREFIX/include/freetype2;$DEPS_PREFIX/include" \
+	-DFREETYPE_LIBRARY="$DEPS_PREFIX/lib/libfreetype.a"
+cmake --build "$BUILD_DIR/build-harfbuzz" -j"$JOBS"
+cmake --install "$BUILD_DIR/build-harfbuzz"
+
 echo "==> Fetching MoNTE48/Irrlicht $IRRLICHT_COMMIT (branch $IRRLICHT_BRANCH)"
 if [ ! -d "$IRRLICHT_DIR/.git" ]; then
 	mkdir -p "$IRRLICHT_DIR"

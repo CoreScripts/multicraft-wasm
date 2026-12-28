@@ -498,7 +498,7 @@ int main(int argc, char *argv[])
 	g_settings->set("enable_console", "false");
 	g_settings->set("enable_sound", "false");
 	{
-		std::vector<std::string> gameids = getAvailableGameIds();
+		std::set<std::string> gameids = getAvailableGameIds();
 		std::string chosen;
 		for (const std::string &id : gameids) {
 			if (id == "minetest") { chosen = id; break; }

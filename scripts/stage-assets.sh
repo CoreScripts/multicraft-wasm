@@ -234,6 +234,30 @@ if type(VoxelArea) == "table" and type(VoxelArea.new) == "function" then
 		end,
 	})
 end
+if not core.fourdir_to_dir then
+	function core.fourdir_to_dir(fourdir)
+		local dir = math.floor(tonumber(fourdir) or 0) % 4
+		if dir == 0 then
+			return vector.new(0, 0, 1)
+		elseif dir == 1 then
+			return vector.new(1, 0, 0)
+		elseif dir == 2 then
+			return vector.new(0, 0, -1)
+		end
+		return vector.new(-1, 0, 0)
+	end
+end
+if not core.dir_to_fourdir then
+	function core.dir_to_fourdir(dir)
+		if not dir then return 0 end
+		local x = dir.x or 0
+		local z = dir.z or 0
+		if math.abs(x) > math.abs(z) then
+			return x >= 0 and 1 or 3
+		end
+		return z >= 0 and 0 or 2
+	end
+end
 LUA
 printf '\ndofile(core.get_builtin_path() .. "common" .. DIR_DELIM .. "wasm_compat.lua")\n' \
 	>> "$OUT/builtin/game/init.lua"

@@ -2917,6 +2917,92 @@ def patch_guiengine(t: str) -> str:
     return t
 
 
+def patch_tile_cpp(t: str) -> str:
+    t = replace(
+        t,
+        """		else
+		{
+			errorstream << "generateImagePart(): Invalid "
+""",
+        """		/*
+			[hsl:<hue>:<saturation>:<lightness>
+			Adjust hue, saturation and lightness of the base image.
+		*/
+		else if (str_starts_with(part_of_name, "[hsl:")) {
+			if (baseimg == NULL) {
+				errorstream << "generateImagePart(): baseimg == NULL for [hsl, cancelling." << std::endl;
+				return false;
+			}
+			Strfnd sf(part_of_name);
+			sf.next(":");
+			int hue_deg = stoi(sf.next(":"));
+			std::string sat_str = sf.next(":");
+			std::string light_str = sf.next(":");
+			int sat_pct = is_number(sat_str) ? stoi(sat_str) : 0;
+			int light_pct = is_number(light_str) ? stoi(light_str) : 0;
+			float hue_off = hue_deg / 360.0f;
+			float sat_mul = 1.0f + sat_pct / 100.0f;
+			float light_off = light_pct / 100.0f;
+			core::dimension2d<u32> dim = baseimg->getDimension();
+			applyPerPixel(baseimg, v2u32(0, 0), v2u32(dim.Width, dim.Height), [=](video::SColor c) {
+				float r = c.getRed() / 255.0f;
+				float g = c.getGreen() / 255.0f;
+				float b = c.getBlue() / 255.0f;
+				float mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+				float mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+				float l = (mx + mn) * 0.5f;
+				float h = 0.0f;
+				float s = 0.0f;
+				if (mx != mn) {
+					float d = mx - mn;
+					s = l > 0.5f ? d / (2.0f - mx - mn) : d / (mx + mn);
+					if (mx == r)
+						h = (g - b) / d + (g < b ? 6.0f : 0.0f);
+					else if (mx == g)
+						h = (b - r) / d + 2.0f;
+					else
+						h = (r - g) / d + 4.0f;
+					h /= 6.0f;
+				}
+				h += hue_off;
+				while (h < 0.0f) h += 1.0f;
+				while (h >= 1.0f) h -= 1.0f;
+				s *= sat_mul;
+				if (s < 0.0f) s = 0.0f;
+				if (s > 1.0f) s = 1.0f;
+				l += light_off;
+				if (l < 0.0f) l = 0.0f;
+				if (l > 1.0f) l = 1.0f;
+				float q = l < 0.5f ? l * (1.0f + s) : l + s - l * s;
+				float p = 2.0f * l - q;
+				auto h2r = [](float p, float q, float t) {
+					if (t < 0.0f) t += 1.0f;
+					if (t > 1.0f) t -= 1.0f;
+					if (t < 1.0f / 6.0f) return p + (q - p) * 6.0f * t;
+					if (t < 1.0f / 2.0f) return q;
+					if (t < 2.0f / 3.0f) return p + (q - p) * (2.0f / 3.0f - t) * 6.0f;
+					return p;
+				};
+				float nr = s == 0.0f ? l : h2r(p, q, h + 1.0f / 3.0f);
+				float ng = s == 0.0f ? l : h2r(p, q, h);
+				float nb = s == 0.0f ? l : h2r(p, q, h - 1.0f / 3.0f);
+				if (nr < 0.0f) nr = 0.0f; else if (nr > 1.0f) nr = 1.0f;
+				if (ng < 0.0f) ng = 0.0f; else if (ng > 1.0f) ng = 1.0f;
+				if (nb < 0.0f) nb = 0.0f; else if (nb > 1.0f) nb = 1.0f;
+				c.setRed((u32)floor(nr * 255.0f + 0.5f));
+				c.setGreen((u32)floor(ng * 255.0f + 0.5f));
+				c.setBlue((u32)floor(nb * 255.0f + 0.5f));
+				return c;
+			});
+		}
+		else
+		{
+			errorstream << "generateImagePart(): Invalid "
+""",
+    )
+    return t
+
+
 patch("src/CMakeLists.txt", patch_src_cmake)
 patch("src/porting.cpp", patch_porting)
 patch("src/main.cpp", patch_main)
@@ -2925,6 +3011,7 @@ patch("src/client/clientlauncher.cpp", patch_clientlauncher_cpp)
 patch("src/client/renderingengine.cpp", patch_renderingengine)
 patch("src/client/game.h", patch_game_h)
 patch("src/client/game.cpp", patch_game_cpp)
+patch("src/client/tile.cpp", patch_tile_cpp)
 patch("src/client/client.cpp", patch_client_cpp)
 patch("src/client/mesh_generator_thread.h", patch_mesh_h)
 patch("src/client/mesh_generator_thread.cpp", patch_mesh_cpp)

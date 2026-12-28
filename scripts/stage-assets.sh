@@ -26,8 +26,8 @@ mkdir -p "$OUT/games" "$OUT/textures/base" "$OUT/client/shaders/Irrlicht/Common"
 echo "==> Staging /game/builtin"
 cp -a "$MULTICRAFT_SRC/builtin" "$OUT/builtin"
 
-# VoxeLibre's findbiome mod calls minetest.get_mapgen_edges(), added after this
-# MultiCraft engine fork. Provide the same calculation in Lua before mods load.
+# VoxeLibre's mods call a couple of Luanti APIs added after this MultiCraft
+# engine fork. Provide compatible implementations in Lua before mods load.
 cat > "$OUT/builtin/common/wasm_compat.lua" <<'LUA'
 if not core.get_mapgen_edges then
 	function core.get_mapgen_edges(mapgen_limit, chunksize)
@@ -44,14 +44,6 @@ if not core.get_mapgen_edges then
 		local limit_min = -limit_b * blocksize
 		local limit_max = (limit_b + 1) * blocksize - 1
 		local default_cs = tonumber(core.get_mapgen_setting("chunksize")) or 5
-		local function axis_cs(value)
-			if type(value) == "number" then
-				return value
-			elseif type(value) == "table" then
-				return tonumber(value.x) or default_cs
-			end
-			return default_cs
-		end
 		local cs = {x = default_cs, y = default_cs, z = default_cs}
 		if type(chunksize) == "number" then
 			cs.x, cs.y, cs.z = chunksize, chunksize, chunksize
@@ -75,6 +67,37 @@ if not core.get_mapgen_edges then
 		local miny, maxy = calculate(cs.y)
 		local minz, maxz = calculate(cs.z)
 		return {x = minx, y = miny, z = minz}, {x = maxx, y = maxy, z = maxz}
+	end
+end
+if not core.get_mapgen_chunksize then
+	function core.get_mapgen_chunksize()
+		local cs = tonumber(core.get_mapgen_setting("chunksize")) or 5
+		return {x = cs, y = cs, z = cs}
+	end
+end
+if not core.get_game_info then
+	function core.get_game_info()
+		local id = ""
+		local worldpath = core.get_worldpath and core.get_worldpath() or nil
+		if worldpath then
+			local world_mt = Settings(worldpath .. DIR_DELIM .. "world.mt")
+			id = world_mt:get("gameid") or ""
+		end
+		if id == "" then
+			id = core.settings:get("default_game") or ""
+		end
+		local share = core.get_builtin_path():gsub("builtin[/\\]*$", "")
+		local path = share .. "games" .. DIR_DELIM .. id
+		local conf = Settings(path .. DIR_DELIM .. "game.conf")
+		return {
+			id = id,
+			path = path,
+			title = conf:get("title") or id,
+			description = conf:get("description") or "",
+			author = conf:get("author") or "",
+			version = conf:get("version") or "",
+			release = tonumber(conf:get("release")) or 0,
+		}
 	end
 end
 LUA

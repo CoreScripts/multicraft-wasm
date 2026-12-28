@@ -196,6 +196,34 @@ if type(Settings) == "function" then
 		return NativeSettings(filename, ...)
 	end
 end
+local native_get_mod_storage = core.get_mod_storage
+if type(native_get_mod_storage) == "function" then
+	local function add_storage_methods(storage)
+		if not storage then return storage end
+		local ok, mt = pcall(getmetatable, storage)
+		if ok and type(mt) == "table" and not mt.get_keys then
+			mt.get_keys = function(self)
+				local keys = {}
+				local ok_tab, tab = pcall(self.to_table, self)
+				if ok_tab and type(tab) == "table" then
+					local fields = tab.fields
+					if type(fields) == "table" then
+						for key in pairs(fields) do keys[#keys + 1] = key end
+					else
+						for key in pairs(tab) do
+							if key ~= "fields" then keys[#keys + 1] = key end
+						end
+					end
+				end
+				return keys
+			end
+		end
+		return storage
+	end
+	core.get_mod_storage = function(...)
+		return add_storage_methods(native_get_mod_storage(...))
+	end
+end
 LUA
 printf '\ndofile(core.get_builtin_path() .. "common" .. DIR_DELIM .. "wasm_compat.lua")\n' \
 	>> "$OUT/builtin/game/init.lua"

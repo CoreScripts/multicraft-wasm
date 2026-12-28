@@ -29,7 +29,7 @@ EM_CXX_FLAGS="$EM_FLAGS_COMMON -include cmath"
 
 # Emscripten link-time flags requested for this milestone, plus the shell,
 # preloaded assets and runtime options required by the single-threaded main loop.
-EM_LINK_FLAGS="$EM_FLAGS_COMMON -lidbfs.js -sFORCE_FILESYSTEM=1 -sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=1048576 -lGL --shell-file=$ROOT/web/shell.html --preload-file=$ASSETS@/game"
+EM_LINK_FLAGS="$EM_FLAGS_COMMON -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 -sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=1048576 -lGL --shell-file=$ROOT/web/shell.html --preload-file=$ASSETS@/game"
 
 mkdir -p "$BUILD" "$DIST"
 

@@ -1954,6 +1954,21 @@ void ModApiHttp::Initialize(lua_State *L, int top)""",
     return t
 
 
+def patch_shader_cpp(t: str) -> str:
+    t = replace(
+        t,
+        """	if (use_gles) {
+		shaders_header << R"(
+			#version 100
+		)";""",
+        """	if (use_gles) {
+		// Irrlicht's COGLES3Driver looks for #version at the very start of the
+		// program and inserts its main() wrapper after that line.
+		shaders_header << "#version 100\\n";""",
+    )
+    return t
+
+
 def patch_guiengine(t: str) -> str:
     t = replace(
         t,
@@ -2007,6 +2022,7 @@ patch("src/emerge.h", patch_emerge_h)
 patch("src/emerge.cpp", patch_emerge_cpp)
 patch("src/script/lua_api/l_http.h", patch_l_http_h)
 patch("src/script/lua_api/l_http.cpp", patch_l_http)
+patch("src/client/shader.cpp", patch_shader_cpp)
 patch("src/gui/guiEngine.cpp", patch_guiengine)
 
 print("All MultiCraft patches applied successfully.")

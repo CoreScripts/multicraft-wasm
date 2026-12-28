@@ -67,11 +67,12 @@ Emscripten flags:
 -sENVIRONMENT=web
 ```
 
-Additional link-only flags required by the single-threaded main loop and
-static shell: `-sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456
--sSTACK_SIZE=1048576 -lGL --shell-file=web/shell.html
---preload-file=web-assets@/game`. No `-pthread`, `-sPROXY_TO_PTHREAD`,
-`-sPTHREAD_POOL_SIZE`, `-sJSPI`, or `-sWASMFS=1` are used.
+Additional link-only flags required by the single-threaded main loop, GLES3
+client-side arrays and static shell: `-sFULL_ES3=1 -sNO_EXIT_RUNTIME=1
+-sINITIAL_MEMORY=268435456 -sSTACK_SIZE=1048576 -lGL
+--shell-file=web/shell.html --preload-file=web-assets@/game`. No `-pthread`,
+`-sPROXY_TO_PTHREAD`, `-sPTHREAD_POOL_SIZE`, `-sJSPI`, or `-sWASMFS=1` are
+used.
 
 ## Runtime layout
 

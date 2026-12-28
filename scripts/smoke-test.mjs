@@ -186,14 +186,12 @@ try {
       seen.set(key, (seen.get(key) || 0) + 1);
       continue;
     }
-    if (/error|fail|abort|exception|GLSL|shader|crash|pageerror|requestfailed|Module\.print/i.test(line)) {
-      interesting.push(line);
-    }
+    interesting.push(line);
   }
   for (const [line, count] of seen) {
     log(`${line} (x${count})`);
   }
-  for (const line of interesting.slice(-160)) {
+  for (const line of interesting.slice(-220)) {
     log(line);
   }
   log(`Total browser log lines: ${browserLogs.length}`);

@@ -1263,6 +1263,127 @@ void MeshUpdateThread::stepWasm()
 # threading/sdl_thread
 # ---------------------------------------------------------------------------
 
+def patch_sdl_semaphore_h(t: str) -> str:
+    t = replace(
+        t,
+        """private:
+	SDL_Semaphore *semaphore;
+};""",
+        """private:
+#ifdef __EMSCRIPTEN__
+	// Single-threaded: SDL_CreateSemaphore fails without pthreads, so keep a counter.
+	int m_wasm_count = 0;
+#else
+	SDL_Semaphore *semaphore;
+#endif
+};""",
+    )
+    return t
+
+
+def patch_sdl_semaphore_cpp(t: str) -> str:
+    t = replace(
+        t,
+        """Semaphore::Semaphore(int val)
+{
+	semaphore = SDL_CreateSemaphore(val);
+	FATAL_ERROR_IF(!semaphore, "SDL_CreateSemaphore failed");
+}
+
+Semaphore::~Semaphore()
+{
+	SDL_DestroySemaphore(semaphore);
+}
+
+void Semaphore::post(unsigned int num)
+{
+	assert(num > 0);
+	for (unsigned i = 0; i < num; i++) {
+		SDL_SignalSemaphore(semaphore);
+	}
+}
+
+void Semaphore::wait()
+{
+	SDL_WaitSemaphore(semaphore);
+}
+
+bool Semaphore::wait(unsigned int time_ms)
+{
+	bool ret;
+	if (time_ms > 0) {
+		ret = SDL_WaitSemaphoreTimeout(semaphore, time_ms);
+	} else {
+		ret = SDL_TryWaitSemaphore(semaphore);
+	}
+	return ret;
+}""",
+        """Semaphore::Semaphore(int val)
+{
+#ifdef __EMSCRIPTEN__
+	// Single-threaded build: SDL semaphores are not available without pthreads.
+	m_wasm_count = val;
+#else
+	semaphore = SDL_CreateSemaphore(val);
+	FATAL_ERROR_IF(!semaphore, "SDL_CreateSemaphore failed");
+#endif
+}
+
+Semaphore::~Semaphore()
+{
+#ifdef __EMSCRIPTEN__
+	// Nothing to destroy.
+#else
+	SDL_DestroySemaphore(semaphore);
+#endif
+}
+
+void Semaphore::post(unsigned int num)
+{
+	assert(num > 0);
+#ifdef __EMSCRIPTEN__
+	m_wasm_count += (int)num;
+#else
+	for (unsigned i = 0; i < num; i++) {
+		SDL_SignalSemaphore(semaphore);
+	}
+#endif
+}
+
+void Semaphore::wait()
+{
+#ifdef __EMSCRIPTEN__
+	// The only waiters are worker threads, which are not started in the
+	// single-threaded build; never block the browser main thread.
+	if (m_wasm_count > 0)
+		--m_wasm_count;
+#else
+	SDL_WaitSemaphore(semaphore);
+#endif
+}
+
+bool Semaphore::wait(unsigned int time_ms)
+{
+#ifdef __EMSCRIPTEN__
+	if (m_wasm_count > 0) {
+		--m_wasm_count;
+		return true;
+	}
+	return false;
+#else
+	bool ret;
+	if (time_ms > 0) {
+		ret = SDL_WaitSemaphoreTimeout(semaphore, time_ms);
+	} else {
+		ret = SDL_TryWaitSemaphore(semaphore);
+	}
+	return ret;
+#endif
+}""",
+    )
+    return t
+
+
 def patch_sdl_thread_h(t: str) -> str:
     t = replace(
         t,
@@ -1793,6 +1914,8 @@ patch("src/client/mesh_generator_thread.h", patch_mesh_h)
 patch("src/client/mesh_generator_thread.cpp", patch_mesh_cpp)
 patch("src/threading/sdl_thread.h", patch_sdl_thread_h)
 patch("src/threading/sdl_thread.cpp", patch_sdl_thread_cpp)
+patch("src/threading/sdl_semaphore.h", patch_sdl_semaphore_h)
+patch("src/threading/sdl_semaphore.cpp", patch_sdl_semaphore_cpp)
 patch("src/server.cpp", patch_server_cpp)
 patch("src/emerge.h", patch_emerge_h)
 patch("src/emerge.cpp", patch_emerge_cpp)

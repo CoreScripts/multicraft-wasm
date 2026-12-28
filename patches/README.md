@@ -28,6 +28,8 @@ fail loudly if the pinned MultiCraft commit changes. The workflow checks out
   the mesh worker thread.
 - `src/threading/sdl_thread.h/.cpp`: no worker thread creation on Emscripten;
   main-thread semantics for `Thread` and single CPU count.
+- `src/threading/sdl_semaphore.h/.cpp`: counter-based semaphore on Emscripten
+  instead of `SDL_CreateSemaphore` (which fails without pthreads).
 - `src/server.cpp`: no `ServerThread`; `Server::step()` runs
   `AsyncRunStep()`/`Receive()` directly for the local-link singleplayer path;
   triggers IDBFS sync after world saves.

@@ -17,14 +17,25 @@
     background: radial-gradient(circle at 50% 0%, #17202b 0%, #0d1015 65%);
   }
   #topbar {
+    position: relative; z-index: 20;
     flex: 0 0 auto; height: 34px; display: flex; align-items: center;
-    justify-content: space-between; padding: 0 12px;
+    justify-content: space-between; gap: 8px; padding: 0 8px 0 12px;
     background: rgba(10, 13, 18, 0.92); border-bottom: 1px solid #1f2933;
     font-size: 13px; letter-spacing: 0.02em; color: #9fb0c3;
     user-select: none; -webkit-user-select: none;
   }
-  #topbar strong { color: #d7e3f0; font-weight: 600; }
-  #topbar span { opacity: 0.75; }
+  #topbar strong { color: #d7e3f0; font-weight: 600; white-space: nowrap; }
+  #topbar .subtitle {
+    opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    flex: 1 1 auto;
+  }
+  #debug-toggle {
+    flex: 0 0 auto; appearance: none; -webkit-appearance: none;
+    border: 1px solid #2a3a4d; border-radius: 6px; padding: 4px 9px;
+    background: #141c26; color: #c6d5e6; font-size: 12px; line-height: 1.2;
+    font-family: inherit; cursor: pointer;
+  }
+  #debug-toggle:active { background: #1e2b3a; }
   #stage {
     position: relative; flex: 1 1 auto; min-height: 0;
     display: flex; align-items: center; justify-content: center;
@@ -48,13 +59,54 @@
   }
   #status.error .title { color: #ff8a80; }
   #status.error .detail { color: #ffd7d2; }
+
+  #debug-panel {
+    position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 50;
+    display: flex; flex-direction: column; max-height: 62vh;
+    background: rgba(6, 9, 13, 0.97);
+    border: 1px solid #2b3a4a; border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    color: #d7e3f0; overflow: hidden;
+  }
+  #debug-panel.hidden { display: none; }
+  #debug-header {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+    padding: 6px 8px; background: #0f151d; border-bottom: 1px solid #1f2933;
+  }
+  #debug-title {
+    flex: 1 1 auto; font-size: 12px; font-weight: 600; color: #c6d5e6;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .debug-btn {
+    flex: 0 0 auto; appearance: none; -webkit-appearance: none;
+    border: 1px solid #2a3a4d; border-radius: 5px; padding: 4px 8px;
+    background: #141c26; color: #c6d5e6; font-size: 11px; line-height: 1.2;
+    font-family: inherit; cursor: pointer;
+  }
+  .debug-btn:active { background: #1e2b3a; }
+  #debug-log {
+    flex: 1 1 auto; min-height: 48px; overflow: auto;
+    -webkit-overflow-scrolling: touch; padding: 7px 9px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px; line-height: 1.45;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+    user-select: text; -webkit-user-select: text;
+  }
+  .dline { margin: 0 0 2px 0; }
+  .dline.log { color: #b8c7d9; }
+  .dline.info { color: #9fb0c3; }
+  .dline.status { color: #8ec7ff; }
+  .dline.err { color: #ffd479; }
+  .dline.error { color: #ff9b93; font-weight: 600; }
+  .dline.warn { color: #ffd479; }
 </style>
 </head>
 <body>
 <div id="app">
   <div id="topbar">
     <strong>MultiCraft</strong>
-    <span>single-threaded WebAssembly &middot; saves stay in this browser</span>
+    <span class="subtitle">single-threaded WebAssembly &middot; saves stay in this browser</span>
+    <button id="debug-toggle" type="button" aria-expanded="false" aria-controls="debug-panel">Debug</button>
   </div>
   <div id="stage">
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
@@ -65,16 +117,164 @@
   </div>
 </div>
 
-<script>
-  var Module = {
-    canvas: document.getElementById('canvas'),
-    preRun: [],
-    print: function(text) { if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' '); console.log(text); },
-    printErr: function(text) { if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' '); console.warn(text); }
-  };
+<div id="debug-panel" class="hidden" role="region" aria-label="Debug log">
+  <div id="debug-header">
+    <div id="debug-title">Debug log (0)</div>
+    <button id="debug-copy" class="debug-btn" type="button">Copy</button>
+    <button id="debug-clear" class="debug-btn" type="button">Clear</button>
+    <button id="debug-close" class="debug-btn" type="button">Close</button>
+  </div>
+  <div id="debug-log"></div>
+</div>
 
-  Module.__multicraft_idbfs_ready = false;
-  Module.__multicraft_idbfs_error = null;
+<script>
+  var MC_DEBUG_MAX_LINES = 400;
+  var mcDebugEntries = [];
+
+  function mcDebugStamp() {
+    try {
+      return new Date().toISOString().slice(11, 23);
+    } catch (e) {
+      return '--:--:--.---';
+    }
+  }
+
+  function mcDebugFormatArg(value) {
+    if (typeof value === 'string') return value;
+    if (value === undefined) return 'undefined';
+    if (value === null) return 'null';
+    if (typeof value === 'object') {
+      try {
+        var json = JSON.stringify(value);
+        if (json !== undefined) return json;
+      } catch (e) {}
+      try { return String(value); } catch (e2) { return '[object]'; }
+    }
+    try { return String(value); } catch (e) { return '[value]'; }
+  }
+
+  function mcDebugFormatArgs(args) {
+    var parts = [];
+    for (var i = 0; i < args.length; i++) {
+      parts.push(mcDebugFormatArg(args[i]));
+    }
+    return parts.join(' ');
+  }
+
+  function mcDebugAppend(kind, text) {
+    var k = kind || 'log';
+    var entry = { kind: k, text: String(text === undefined ? '' : text), stamp: mcDebugStamp() };
+    mcDebugEntries.push(entry);
+    if (mcDebugEntries.length > MC_DEBUG_MAX_LINES) {
+      mcDebugEntries.splice(0, mcDebugEntries.length - MC_DEBUG_MAX_LINES);
+    }
+    var log = document.getElementById('debug-log');
+    if (log) {
+      var row = document.createElement('div');
+      row.className = 'dline ' + k;
+      row.textContent = entry.stamp + ' [' + k + '] ' + entry.text;
+      log.appendChild(row);
+      while (log.childNodes.length > MC_DEBUG_MAX_LINES) {
+        log.removeChild(log.firstChild);
+      }
+      log.scrollTop = log.scrollHeight;
+    }
+    var title = document.getElementById('debug-title');
+    if (title) title.textContent = 'Debug log (' + mcDebugEntries.length + ')';
+  }
+
+  function mcDebugRenderAll() {
+    var log = document.getElementById('debug-log');
+    if (!log) return;
+    log.innerHTML = '';
+    for (var i = 0; i < mcDebugEntries.length; i++) {
+      var entry = mcDebugEntries[i];
+      var row = document.createElement('div');
+      row.className = 'dline ' + entry.kind;
+      row.textContent = entry.stamp + ' [' + entry.kind + '] ' + entry.text;
+      log.appendChild(row);
+    }
+    var title = document.getElementById('debug-title');
+    if (title) title.textContent = 'Debug log (' + mcDebugEntries.length + ')';
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function mcDebugSetOpen(open) {
+    var panel = document.getElementById('debug-panel');
+    var btn = document.getElementById('debug-toggle');
+    if (!panel) return;
+    if (open) {
+      panel.classList.remove('hidden');
+      mcDebugRenderAll();
+    } else {
+      panel.classList.add('hidden');
+    }
+    if (btn) {
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.textContent = open ? 'Hide debug' : 'Debug';
+    }
+  }
+
+  function mcDebugToggle() {
+    var panel = document.getElementById('debug-panel');
+    mcDebugSetOpen(!!(panel && panel.classList.contains('hidden')));
+  }
+
+  window.MultiCraftDebugToggle = mcDebugToggle;
+  window.MultiCraftDebugShow = function() { mcDebugSetOpen(true); };
+  window.MultiCraftDebugHide = function() { mcDebugSetOpen(false); };
+  window.MultiCraftDebugLog = function(text) { mcDebugAppend('info', text); };
+
+  function mcDebugCopyText() {
+    var lines = [];
+    for (var i = 0; i < mcDebugEntries.length; i++) {
+      var e = mcDebugEntries[i];
+      lines.push(e.stamp + ' [' + e.kind + '] ' + e.text);
+    }
+    return lines.join('\n');
+  }
+
+  function mcDebugFlashCopyLabel(label) {
+    var btn = document.getElementById('debug-copy');
+    if (!btn) return;
+    btn.textContent = label;
+    if (btn.__mcResetTimer) clearTimeout(btn.__mcResetTimer);
+    btn.__mcResetTimer = setTimeout(function() { btn.textContent = 'Copy'; }, 1500);
+  }
+
+  function mcDebugCopy() {
+    var text = mcDebugCopyText();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        navigator.clipboard.writeText(text).then(function() {
+          mcDebugFlashCopyLabel('Copied');
+        }, function() {
+          mcDebugCopyFallback(text);
+        });
+        return;
+      } catch (e) {}
+    }
+    mcDebugCopyFallback(text);
+  }
+
+  function mcDebugCopyFallback(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.left = '-1000px';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      mcDebugFlashCopyLabel(ok ? 'Copied' : 'Select text');
+    } catch (e) {
+      mcDebugFlashCopyLabel('Select text');
+    }
+  }
 
   function mcStatusSet(title, detail, isError) {
     var status = document.getElementById('status');
@@ -87,17 +287,84 @@
     if (detailEl && detail !== null) detailEl.textContent = detail;
   }
 
+  function mcLooksLikeError(text) {
+    return /error|exception|abort|failed|unreachable|undefined|not found|missing|crash/i.test(text);
+  }
+
+  window.onerror = function(message, source, lineno, colno, error) {
+    var text = mcDebugFormatArg(message || 'Script error');
+    if (source) text += ' @ ' + source;
+    if (lineno) text += ':' + lineno + (colno ? ':' + colno : '');
+    if (error && error.stack) text += '\n' + error.stack;
+    mcDebugAppend('error', text);
+    mcDebugSetOpen(true);
+    return false;
+  };
+
+  window.addEventListener('error', function(ev) {
+    if (ev && ev.target && ev.target !== window && ev.target.tagName) {
+      var target = ev.target;
+      var src = target.src || target.href || '';
+      mcDebugAppend('error', 'Failed to load ' + target.tagName + (src ? ': ' + src : ''));
+      mcDebugSetOpen(true);
+    }
+  }, true);
+
+  window.addEventListener('unhandledrejection', function(ev) {
+    var reason = ev && ev.reason;
+    var text;
+    if (reason && (reason.stack || reason.message)) {
+      text = reason.stack || reason.message;
+    } else {
+      text = mcDebugFormatArg(reason);
+    }
+    mcDebugAppend('error', 'Unhandled rejection: ' + text);
+    mcDebugSetOpen(true);
+  });
+
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    preRun: [],
+    print: function() {
+      var text = mcDebugFormatArgs(arguments);
+      try { console.log(text); } catch (e) {}
+      mcDebugAppend('log', text);
+    },
+    printErr: function() {
+      var text = mcDebugFormatArgs(arguments);
+      try { console.warn(text); } catch (e) {}
+      mcDebugAppend('err', text);
+      if (mcLooksLikeError(text)) mcDebugSetOpen(true);
+    },
+    setStatus: function(text) {
+      if (!text) {
+        mcDebugAppend('status', '(status cleared)');
+        return;
+      }
+      mcDebugAppend('status', text);
+      mcStatusSet(null, text, false);
+    }
+  };
+
+  Module.__multicraft_idbfs_ready = false;
+  Module.__multicraft_idbfs_error = null;
+
   window.MultiCraftHideStatus = function() {
     var status = document.getElementById('status');
     if (status) status.classList.add('hidden');
+    mcDebugAppend('info', 'Status hidden; game startup completed');
   };
 
   window.MultiCraftSetStatus = function(title, detail) {
+    mcDebugAppend('status', String(title || '') + (detail ? ': ' + detail : ''));
     mcStatusSet(title, detail, false);
   };
 
   window.MultiCraftShowError = function(message) {
-    mcStatusSet('MultiCraft stopped', String(message || 'Unknown error'), true);
+    var text = String(message || 'Unknown error');
+    mcDebugAppend('error', text);
+    mcStatusSet('MultiCraft stopped', text, true);
+    mcDebugSetOpen(true);
   };
 
   // Best-effort persistence of the IDBFS mount at /save.
@@ -111,7 +378,10 @@
     try {
       FS.syncfs(false, function(err) {
         mcSyncInFlight = false;
-        if (err) console.warn('IDBFS syncfs failed:', err);
+        if (err) {
+          mcDebugAppend('err', 'IDBFS syncfs failed: ' + mcDebugFormatArg(err));
+          console.warn('IDBFS syncfs failed:', err);
+        }
         if (mcSyncPending) {
           mcSyncPending = false;
           window.MultiCraftSync();
@@ -119,6 +389,7 @@
       });
     } catch (e) {
       mcSyncInFlight = false;
+      mcDebugAppend('err', 'IDBFS syncfs threw: ' + mcDebugFormatArg(e));
       console.warn('IDBFS syncfs threw:', e);
     }
   };
@@ -143,20 +414,43 @@
         if (!e || !/exists|EEXIST/i.test(String(e))) throw e;
       }
       FS.mount(IDBFS, { autoPersist: true }, '/save');
+      mcDebugAppend('info', 'Mounted IDBFS at /save');
       mcStatusSet('Starting MultiCraft', 'Loading persistent saves\u2026', false);
       FS.syncfs(true, function(err) {
         if (err) {
           Module.__multicraft_idbfs_error = String(err);
+          mcDebugAppend('err', 'IDBFS initial sync failed: ' + mcDebugFormatArg(err));
           console.error('IDBFS initial sync failed:', err);
+        } else {
+          mcDebugAppend('info', 'IDBFS loaded from IndexedDB');
         }
         Module.__multicraft_idbfs_ready = true;
       });
     } catch (e) {
       Module.__multicraft_idbfs_error = String(e);
       Module.__multicraft_idbfs_ready = true;
+      mcDebugAppend('err', 'IDBFS mount failed: ' + mcDebugFormatArg(e));
       console.error('IDBFS mount failed:', e);
     }
   });
+
+  (function mcDebugInit() {
+    var toggle = document.getElementById('debug-toggle');
+    var close = document.getElementById('debug-close');
+    var clear = document.getElementById('debug-clear');
+    var copy = document.getElementById('debug-copy');
+    if (toggle) toggle.addEventListener('click', mcDebugToggle);
+    if (close) close.addEventListener('click', function() { mcDebugSetOpen(false); });
+    if (clear) {
+      clear.addEventListener('click', function() {
+        mcDebugEntries.length = 0;
+        mcDebugRenderAll();
+      });
+    }
+    if (copy) copy.addEventListener('click', mcDebugCopy);
+    mcDebugAppend('info', 'Shell initialized');
+    mcDebugAppend('info', 'UA: ' + (navigator.userAgent || 'unknown'));
+  })();
 </script>
 {{{ SCRIPT }}}
 </body>

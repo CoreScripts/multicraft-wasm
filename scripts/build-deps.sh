@@ -137,7 +137,7 @@ echo "==> Building Irrlicht (EDT_OGLES2 / WebGL2, SDL3) for wasm32"
 (
 	cd "$IRRLICHT_DIR/source/Irrlicht"
 	emmake make -j"$JOBS" emscripten NDEBUG=1 MINIZIPOBJ= \
-		CXXFLAGS="-O3 -Wall -pipe -fno-exceptions -fno-rtti -std=gnu++17 -U__STRICT_ANSI__ -sUSE_SDL=3 -DNO_IRR_COMPILE_WITH_ZIP_ENCRYPTION_ -I$DEPS_PREFIX/include"
+		CXXFLAGS="-O3 -Wall -pipe -fno-exceptions -fno-rtti -std=gnu++17 -U__STRICT_ANSI__ -sUSE_SDL=3 -DNO_IRR_COMPILE_WITH_ZIP_ENCRYPTION_ -DNO_IRR_COMPILE_WITH_PNG_WRITER_ -I$DEPS_PREFIX/include"
 )
 mkdir -p "$IRRLICHT_DIR/lib/Linux"
 cp "$IRRLICHT_DIR/lib/emscripten/libIrrlicht.a" "$IRRLICHT_DIR/lib/Linux/libIrrlicht.a"

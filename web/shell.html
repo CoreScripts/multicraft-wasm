@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>MultiCraft WASM</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0d1015; color: #e6edf3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  #app {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    background: radial-gradient(circle at 50% 0%, #17202b 0%, #0d1015 65%);
+  }
+  #topbar {
+    flex: 0 0 auto; height: 34px; display: flex; align-items: center;
+    justify-content: space-between; padding: 0 12px;
+    background: rgba(10, 13, 18, 0.92); border-bottom: 1px solid #1f2933;
+    font-size: 13px; letter-spacing: 0.02em; color: #9fb0c3;
+    user-select: none; -webkit-user-select: none;
+  }
+  #topbar strong { color: #d7e3f0; font-weight: 600; }
+  #topbar span { opacity: 0.75; }
+  #stage {
+    position: relative; flex: 1 1 auto; min-height: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #05070a;
+  }
+  #canvas {
+    display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%;
+    background: #10151c; outline: none; border: 0;
+  }
+  #status {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px;
+    background: rgba(8, 11, 15, 0.86); text-align: center; padding: 24px;
+    transition: opacity 0.25s ease; z-index: 5;
+  }
+  #status.hidden { opacity: 0; pointer-events: none; }
+  #status .title { font-size: 20px; font-weight: 600; color: #e8f0f8; }
+  #status .detail {
+    font-size: 13px; color: #96a7b8; max-width: 640px; line-height: 1.5;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #status.error .title { color: #ff8a80; }
+  #status.error .detail { color: #ffd7d2; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar">
+    <strong>MultiCraft</strong>
+    <span>single-threaded WebAssembly &middot; saves stay in this browser</span>
+  </div>
+  <div id="stage">
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <div id="status">
+      <div class="title" id="status-title">Starting MultiCraft</div>
+      <div class="detail" id="status-detail">Loading persistent saves&hellip;</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    preRun: [],
+    print: function(text) { if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' '); console.log(text); },
+    printErr: function(text) { if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' '); console.warn(text); }
+  };
+
+  Module.__multicraft_idbfs_ready = false;
+  Module.__multicraft_idbfs_error = null;
+
+  function mcStatusSet(title, detail, isError) {
+    var status = document.getElementById('status');
+    var titleEl = document.getElementById('status-title');
+    var detailEl = document.getElementById('status-detail');
+    if (!status) return;
+    status.classList.remove('hidden');
+    status.classList.toggle('error', !!isError);
+    if (titleEl && title !== null) titleEl.textContent = title;
+    if (detailEl && detail !== null) detailEl.textContent = detail;
+  }
+
+  window.MultiCraftHideStatus = function() {
+    var status = document.getElementById('status');
+    if (status) status.classList.add('hidden');
+  };
+
+  window.MultiCraftSetStatus = function(title, detail) {
+    mcStatusSet(title, detail, false);
+  };
+
+  window.MultiCraftShowError = function(message) {
+    mcStatusSet('MultiCraft stopped', String(message || 'Unknown error'), true);
+  };
+
+  // Best-effort persistence of the IDBFS mount at /save.
+  var mcSyncInFlight = false;
+  var mcSyncPending = false;
+  window.MultiCraftSync = function() {
+    var FS = window.FS || (Module && Module.FS);
+    if (!FS || typeof FS.syncfs !== 'function') return;
+    if (mcSyncInFlight) { mcSyncPending = true; return; }
+    mcSyncInFlight = true;
+    try {
+      FS.syncfs(false, function(err) {
+        mcSyncInFlight = false;
+        if (err) console.warn('IDBFS syncfs failed:', err);
+        if (mcSyncPending) {
+          mcSyncPending = false;
+          window.MultiCraftSync();
+        }
+      });
+    } catch (e) {
+      mcSyncInFlight = false;
+      console.warn('IDBFS syncfs threw:', e);
+    }
+  };
+
+  // Periodically flush SQLite databases and other open files to IndexedDB.
+  setInterval(function() { window.MultiCraftSync(); }, 15000);
+
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'hidden') window.MultiCraftSync();
+  });
+  window.addEventListener('pagehide', function() { window.MultiCraftSync(); });
+  window.addEventListener('beforeunload', function() { window.MultiCraftSync(); });
+
+  Module.preRun.push(function() {
+    var FS = window.FS || (Module && Module.FS);
+    var IDBFS = window.IDBFS || (Module && Module.IDBFS);
+    try {
+      if (!FS || !IDBFS) {
+        throw new Error('Emscripten FS/IDBFS runtime is missing');
+      }
+      try { FS.mkdir('/save'); } catch (e) {
+        if (!e || !/exists|EEXIST/i.test(String(e))) throw e;
+      }
+      FS.mount(IDBFS, { autoPersist: true }, '/save');
+      mcStatusSet('Starting MultiCraft', 'Loading persistent saves\u2026', false);
+      FS.syncfs(true, function(err) {
+        if (err) {
+          Module.__multicraft_idbfs_error = String(err);
+          console.error('IDBFS initial sync failed:', err);
+        }
+        Module.__multicraft_idbfs_ready = true;
+      });
+    } catch (e) {
+      Module.__multicraft_idbfs_error = String(e);
+      Module.__multicraft_idbfs_ready = true;
+      console.error('IDBFS mount failed:', e);
+    }
+  });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

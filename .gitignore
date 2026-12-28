@@ -1,0 +1,9 @@
+build/
+deps/
+web-assets/
+dist/
+src/
+.ref/
+__pycache__/
+*.pyc
+.DS_Store

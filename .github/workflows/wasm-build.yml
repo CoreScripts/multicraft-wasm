@@ -1,0 +1,71 @@
+name: wasm-build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasm-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build python3 unzip curl git
+
+      - name: Setup Emscripten SDK
+        id: emsdk
+        run: |
+          if [ ! -d "$HOME/emsdk/.git" ]; then
+            git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          fi
+          "$HOME/emsdk/emsdk" install latest
+          "$HOME/emsdk/emsdk" activate latest
+          echo "$HOME/emsdk" >> "$GITHUB_PATH"
+          echo "$HOME/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
+          "$HOME/emsdk/emsdk" list
+
+      - name: Build pinned wasm dependencies and Irrlicht
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          bash scripts/build-deps.sh
+
+      - name: Fetch pinned MultiCraft source
+        run: bash scripts/fetch-multicraft.sh
+
+      - name: Apply single-threaded WASM patches
+        run: python3 scripts/apply-multicraft-patches.py src/multicraft
+
+      - name: Stage /game assets
+        run: bash scripts/stage-assets.sh src/multicraft deps/irrlicht web-assets
+
+      - name: Configure and build MultiCraft WASM
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          bash scripts/build-multicraft.sh
+
+      - name: List build outputs
+        if: always()
+        run: |
+          find build -maxdepth 4 -name 'multicraft*' -o -name '*.log' | sort | head -50 || true
+          ls -la dist 2>/dev/null || true
+
+      - name: Upload WASM build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: multicraft-wasm-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

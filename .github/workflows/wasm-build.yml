@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: wasm-build-${{ github.ref }}
@@ -62,6 +64,9 @@ jobs:
           find build -maxdepth 4 -name 'multicraft*' -o -name '*.log' | sort | head -50 || true
           ls -la dist 2>/dev/null || true
 
+      - name: Copy entry page for GitHub Pages
+        run: cp dist/multicraft.html dist/index.html
+
       - name: Upload WASM build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -69,3 +74,21 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload GitHub Pages artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

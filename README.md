@@ -100,6 +100,22 @@ python3 -m http.server 8080 -d dist
 
 Then open `http://localhost:8080/multicraft.html`.
 
+## GitHub Pages deployment
+
+The workflow deploys every successful `main` build to GitHub Pages with
+`actions/upload-pages-artifact` and `actions/deploy-pages`. The static site
+contains `index.html` (a copy of `multicraft.html`), `multicraft.js`,
+`multicraft.wasm` and `multicraft.data`. No COOP/COEP headers or service
+worker are required.
+
+Before the first deployment, enable Pages once in the repository:
+**Settings → Pages → Build and deployment → Source: GitHub Actions**. The
+live site is then published at:
+
+```text
+https://corescripts.github.io/multicraft-wasm/
+```
+
 ## Verification checklist (singleplayer save survives reload)
 
 1. Open the deployed/static `multicraft.html` in a browser and wait for the

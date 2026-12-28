@@ -328,6 +328,23 @@ endif()""",
 # porting.cpp: Emscripten paths, randomness, signal handler, URI opener
 # ---------------------------------------------------------------------------
 
+def patch_porting_h(t: str) -> str:
+    t = replace(
+        t,
+        """inline void os_get_clock(struct timespec *ts)
+{
+#if defined(__ANDROID__)""",
+        """inline void os_get_clock(struct timespec *ts)
+{
+#if defined(__EMSCRIPTEN__)
+	// Emscripten's clock_gettime rejects CLOCK_MONOTONIC_RAW, leaving ts
+	// uninitialized; use the supported monotonic clock.
+	clock_gettime(CLOCK_MONOTONIC, ts);
+#elif defined(__ANDROID__)""",
+    )
+    return t
+
+
 def patch_porting(t: str) -> str:
     t = replace(
         t,
@@ -3025,6 +3042,7 @@ def patch_tile_cpp(t: str) -> str:
 
 
 patch("src/CMakeLists.txt", patch_src_cmake)
+patch("src/porting.h", patch_porting_h)
 patch("src/porting.cpp", patch_porting)
 patch("src/main.cpp", patch_main)
 patch("src/client/clientlauncher.h", patch_clientlauncher_h)

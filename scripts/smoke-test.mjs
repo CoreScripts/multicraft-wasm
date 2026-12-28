@@ -151,9 +151,9 @@ try {
     await page.waitForTimeout(500);
   }
 
-  // Give the first real game frame time to run (and catch crashes after load).
+  // Give the game time to run real frames and mapgen work (catch crashes after load).
   if (state && state.hidden && !state.fatal && !pageCrashed) {
-    await page.waitForTimeout(5000);
+    await page.waitForTimeout(35000);
     try {
       state = pageCrashed ? Object.assign({}, state, { fatal: true }) : await inspect();
     } catch (err) {

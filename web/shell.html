@@ -625,7 +625,7 @@
       try { FS.mkdir('/save'); } catch (e) {
         if (!e || !/exists|EEXIST/i.test(String(e))) throw e;
       }
-      FS.mount(IDBFS, { autoPersist: true }, '/save');
+      FS.mount(IDBFS, {}, '/save');
       mcDebugAppend('info', 'Mounted IDBFS at /save');
       mcStatusSet('Starting MultiCraft', 'Loading persistent saves\u2026', false);
       FS.syncfs(true, function(err) {

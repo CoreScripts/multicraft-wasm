@@ -67,7 +67,7 @@ try {
     server.listen(0, '127.0.0.1', resolve);
   });
   const port = server.address().port;
-  const url = `http://127.0.0.1:${port}/index.html`;
+  const url = `http://127.0.0.1:${port}/index.html?trace=1`;
   log(`Serving ${siteDir} at ${url}`);
 
   browser = await chromium.launch({
@@ -80,6 +80,7 @@ try {
       '--use-gl=angle',
       '--use-angle=swiftshader',
       '--enable-webgl',
+      '--enable-logging=stderr',
     ],
   });
   const context = await browser.newContext({ viewport: { width: 1024, height: 768 } });
@@ -192,7 +193,7 @@ try {
   for (const [line, count] of seen) {
     log(`${line} (x${count})`);
   }
-  for (const line of interesting.slice(-220)) {
+  for (const line of interesting.slice(-500)) {
     log(line);
   }
   log(`Total browser log lines: ${browserLogs.length}`);

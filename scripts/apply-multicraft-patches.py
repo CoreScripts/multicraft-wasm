@@ -427,6 +427,14 @@ def patch_main(t: str) -> str:
 #endif
 #ifdef __EMSCRIPTEN__
 	#include <emscripten.h>
+void wasm_trace(const char *msg)
+{
+	static int enabled = -1;
+	if (enabled < 0)
+		enabled = EM_ASM_INT({ return window.MC_TRACE ? 1 : 0; });
+	if (enabled)
+		actionstream << "WASM_TRACE: " << msg << std::endl;
+}
 #endif""",
     )
 
@@ -563,7 +571,9 @@ static void multicraft_wasm_bootstrap_frame(void *arg)
 	if (!EM_ASM_INT({ return Module.__multicraft_idbfs_ready ? 1 : 0; }))
 		return;
 	g_wasm_started = true;
+	wasm_trace("bootstrap: multicraft_real_main begin");
 	int ret = multicraft_real_main(g_wasm_argc, g_wasm_argv);
+	wasm_trace("bootstrap: multicraft_real_main returned");
 	if (ret != 0)
 		emscripten_cancel_main_loop();
 }
@@ -572,6 +582,7 @@ int main(int argc, char *argv[])
 {
 	g_wasm_argc = argc;
 	g_wasm_argv = argv;
+	wasm_trace("bootstrap: waiting for IDBFS");
 	// Wait for the IDBFS /save mount to finish loading before touching files.
 	emscripten_set_main_loop_arg(multicraft_wasm_bootstrap_frame, nullptr, 0, false);
 	return 0;
@@ -626,6 +637,7 @@ def patch_clientlauncher_cpp(t: str) -> str:
 #include "settings.h"
 #ifdef __EMSCRIPTEN__
 	#include <emscripten.h>
+void wasm_trace(const char *msg);
 #endif
 """,
     )
@@ -728,7 +740,9 @@ struct WasmClientRunState {
 static void multicraft_wasm_frame(void *arg)
 {
 	WasmClientRunState *st = static_cast<WasmClientRunState *>(arg);
+	static int wasm_frame_count = 0;
 	if (st->stage == 0) {
+		wasm_trace("wasm frame: stage 0 startup begin");
 		EM_ASM({
 			if (window.MultiCraftSetStatus)
 				window.MultiCraftSetStatus('Starting MultiCraft', 'Preparing the world...');
@@ -737,6 +751,7 @@ static void multicraft_wasm_frame(void *arg)
 				st->start_data, st->error_message, *st->chat_backend,
 				&st->reconnect_requested)) {
 			st->stage = 2;
+			wasm_trace("wasm frame: stage 0 startup failed");
 			std::string msg = st->error_message.empty()
 				? std::string("Failed to start the game") : st->error_message;
 			EM_ASM({
@@ -747,6 +762,7 @@ static void multicraft_wasm_frame(void *arg)
 			return;
 		}
 		st->stage = 1;
+		wasm_trace("wasm frame: stage 0 startup succeeded");
 		EM_ASM({
 			if (window.MultiCraftHideStatus)
 				window.MultiCraftHideStatus();
@@ -754,8 +770,15 @@ static void multicraft_wasm_frame(void *arg)
 		return;
 	}
 	if (st->stage == 1) {
+		wasm_frame_count++;
+		bool trace_frame = wasm_frame_count <= 5 || wasm_frame_count % 120 == 0;
+		if (trace_frame) {
+			std::string msg = "wasm frame " + std::to_string(wasm_frame_count) + " begin";
+			wasm_trace(msg.c_str());
+		}
 		if (!wasm_game_frame()) {
 			st->stage = 2;
+			wasm_trace("wasm frame: game ended");
 			emscripten_run_script(
 				"if (window.MultiCraftSync) window.MultiCraftSync();");
 			if (!g_settings_path.empty())
@@ -765,6 +788,9 @@ static void multicraft_wasm_frame(void *arg)
 					window.MultiCraftShowError('The game has ended. Reload the page to play again.');
 			});
 			emscripten_cancel_main_loop();
+		} else if (trace_frame) {
+			std::string msg = "wasm frame " + std::to_string(wasm_frame_count) + " end";
+			wasm_trace(msg.c_str());
 		}
 	}
 }
@@ -778,6 +804,7 @@ bool ClientLauncher::wasm_run(GameStartData &start_data, const Settings &cmd_arg
 	if (!launch_game(error_message, reconnect_requested, start_data, cmd_args))
 		return false;
 
+	wasm_trace("wasm_run: launch_game done, installing browser main loop");
 	WasmClientRunState *st = new WasmClientRunState();
 	st->start_data = start_data;
 	st->chat_backend = &chat_backend;
@@ -799,6 +826,18 @@ bool ClientLauncher::wasm_run(GameStartData &start_data, const Settings &cmd_arg
 # ---------------------------------------------------------------------------
 
 def patch_renderingengine(t: str) -> str:
+    t = replace(
+        t,
+        """#ifdef _IRR_COMPILE_WITH_SDL_DEVICE_
+#include <SDL3/SDL.h>
+#endif""",
+        """#ifdef _IRR_COMPILE_WITH_SDL_DEVICE_
+#include <SDL3/SDL.h>
+#endif
+#ifdef __EMSCRIPTEN__
+void wasm_trace(const char *msg);
+#endif""",
+    )
     t = replace(
         t,
         """#if !defined(_WIN32) && !defined(__APPLE__) && !defined(__ANDROID__) && \\
@@ -833,6 +872,47 @@ def patch_renderingengine(t: str) -> str:
         """#if defined(__ANDROID__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
 	// SDL names a window that did not open, Irrlicht a driver that did not start
 	const char *sdl_error = SDL_GetError();""",
+    )
+    t = replace(
+        t,
+        """	if (cur_time - m_last_time < 1000.0f / fps_max && percent == m_percent)
+		return;
+
+	dtime = m_load_screen_dtime;""",
+        """	if (cur_time - m_last_time < 1000.0f / fps_max && percent == m_percent)
+		return;
+
+#ifdef __EMSCRIPTEN__
+	bool wasm_trace_draw = false;
+	{
+		static int wasm_last_pct = -1;
+		if (percent != wasm_last_pct) {
+			wasm_last_pct = percent;
+			wasm_trace_draw = true;
+			std::string msg = "draw_load_screen: begin pct=" + std::to_string(percent);
+			wasm_trace(msg.c_str());
+		}
+	}
+#endif
+
+	dtime = m_load_screen_dtime;""",
+    )
+    t = replace(
+        t,
+        """	guienv->drawAll();
+	driver->endScene();
+
+	m_load_screen_drawn = true;
+}""",
+        """	guienv->drawAll();
+	driver->endScene();
+
+#ifdef __EMSCRIPTEN__
+	if (wasm_trace_draw)
+		wasm_trace("draw_load_screen: end");
+#endif
+	m_load_screen_drawn = true;
+}""",
     )
     return t
 
@@ -881,6 +961,7 @@ def patch_game_cpp(t: str) -> str:
         """#include "gui/guiEngine.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+void wasm_trace(const char *msg);
 #endif
 """,
     )
@@ -913,6 +994,7 @@ struct GameWasmFrameState {
 bool Game::runFrame()
 {
 	static GameWasmFrameState st;
+	wasm_trace("runFrame: begin");
 	if (!st.initialized) {
 		st.initialized = true;
 		/* Clear the profiler */
@@ -922,12 +1004,16 @@ bool Game::runFrame()
 		set_light_table(g_settings->getFloat("display_gamma"));
 		st.previous_screen_size = irr::core::dimension2d<u32>(
 			g_settings->getU16("screen_w"), g_settings->getU16("screen_h"));
+		wasm_trace("runFrame: state initialized");
 	}
 
 	if (!m_rendering_engine->run()
 			|| *kill || g_gamecallback->shutdown_requested
-			|| (server && server->isShutdownRequested()))
+			|| (server && server->isShutdownRequested())) {
+		wasm_trace("runFrame: engine run returned false");
 		return false;
+	}
+	wasm_trace("runFrame: engine run done");
 
 	const irr::core::dimension2d<u32> &current_screen_size =
 		m_rendering_engine->get_video_driver()->getScreenSize();
@@ -1004,15 +1090,22 @@ bool Game::runFrame()
 			resumeAnimation();
 	}
 
-	if (!m_is_paused)
+	if (!m_is_paused) {
+		wasm_trace("runFrame: step begin");
 		step(st.dtime);
+		wasm_trace("runFrame: step done");
+	}
 
+	wasm_trace("runFrame: client events begin");
 	processClientEvents(&st.cam_view_target);
+	wasm_trace("runFrame: client events done");
 	updateDebugState();
 	updateCamera(st.dtime);
 	updateSound(st.dtime);
 	processPlayerInteraction(st.dtime, m_game_ui->m_flags.show_hud);
+	wasm_trace("runFrame: updateFrame begin");
 	updateFrame(&st.graph, &st.stats, st.dtime, st.cam_view);
+	wasm_trace("runFrame: updateFrame done");
 	updateProfilerGraphs(&st.graph);
 
 	// Update if minimap has been disabled by the server
@@ -1025,6 +1118,7 @@ bool Game::runFrame()
 	// Compute dtime from this frame's m_rendering_engine->run() timing;
 	// FpsControl::limit does not sleep on Emscripten.
 	limitFps(&st.draw_times, &st.dtime);
+	wasm_trace("runFrame: end");
 	return true;
 }
 
@@ -1083,12 +1177,14 @@ bool wasm_game_start(bool *kill, InputHandler *input,
 		bool *reconnect_requested)
 {
 	Game *game = new Game();
+	wasm_trace("wasm_game_start: Game created");
 	try {
 		if (!game->startup(kill, input, rendering_engine, start_data,
 				error_message, reconnect_requested, &chat_backend)) {
 			delete game;
 			return false;
 		}
+		wasm_trace("wasm_game_start: startup succeeded");
 	} catch (SerializationError &e) {
 		const std::string ver_err = fmtgettext("The server is probably running a different version of %s.", PROJECT_NAME_C);
 		error_message = strgettext("A serialization error occurred:") + "\\n"
@@ -1190,6 +1286,374 @@ extern "C" void external_pause_game""",
 #if defined(__ANDROID__) || defined(__IOS__)
 extern "C" void external_pause_game""",
     )
+
+    t = replace(
+        t,
+        """bool Game::startup(bool *kill,
+		InputHandler *input,
+		RenderingEngine *rendering_engine,
+		const GameStartData &start_data,
+		std::string &error_message,
+		bool *reconnect,
+		ChatBackend *chat_backend)
+{
+
+	// "cache"
+""",
+        """bool Game::startup(bool *kill,
+		InputHandler *input,
+		RenderingEngine *rendering_engine,
+		const GameStartData &start_data,
+		std::string &error_message,
+		bool *reconnect,
+		ChatBackend *chat_backend)
+{
+	wasm_trace("Game::startup begin");
+
+	// "cache"
+""",
+    )
+
+    t = replace(
+        t,
+        """	if (!init(start_data.world_spec.path, start_data.address,
+			start_data.socket_port, start_data.game_spec))
+		return false;
+
+	if (!createClient(start_data))
+		return false;
+
+	m_rendering_engine->initialize(client, hud);
+
+	return true;
+}""",
+        """	if (!init(start_data.world_spec.path, start_data.address,
+			start_data.socket_port, start_data.game_spec))
+		return false;
+	wasm_trace("Game::startup init done");
+
+	if (!createClient(start_data))
+		return false;
+	wasm_trace("Game::startup createClient done");
+
+	m_rendering_engine->initialize(client, hud);
+	wasm_trace("Game::startup initialize done");
+
+	return true;
+}""",
+    )
+
+    t = replace(
+        t,
+        """	texture_src = createTextureSource(false);
+
+	bool result = m_rendering_engine->run();
+	if (!result)
+		return false;
+
+	load_time_ms = porting::getAwakeTimeUs() / 1000;
+	load_last_time_ms = load_time_ms;
+	showOverlayMessage(N_("Loading..."), 0, 0);
+
+	shader_src = createShaderSource();""",
+        """	wasm_trace("Game::init begin");
+	texture_src = createTextureSource(false);
+
+	bool result = m_rendering_engine->run();
+	if (!result)
+		return false;
+	wasm_trace("Game::init engine run done");
+
+	load_time_ms = porting::getAwakeTimeUs() / 1000;
+	load_last_time_ms = load_time_ms;
+	showOverlayMessage(N_("Loading..."), 0, 0);
+	wasm_trace("Game::init initial overlay done");
+
+	shader_src = createShaderSource();""",
+    )
+
+    t = replace(
+        t,
+        """	if (address.empty()) {
+		if (!createSingleplayerServer(map_dir, gamespec, port))
+			return false;
+	}
+
+	return true;
+}
+
+bool Game::initSound()""",
+        """	if (address.empty()) {
+		if (!createSingleplayerServer(map_dir, gamespec, port))
+			return false;
+	}
+	wasm_trace("Game::init server ready");
+
+	return true;
+}
+
+bool Game::initSound()""",
+    )
+
+    t = replace(
+        t,
+        """	server = new Server(map_dir, gamespec, simple_singleplayer_mode, bind_addr,
+			false, nullptr, error_message);
+	server->start();
+
+	copyServerClientCache();
+
+	return true;
+}""",
+        """	wasm_trace("createSingleplayerServer: creating Server");
+	server = new Server(map_dir, gamespec, simple_singleplayer_mode, bind_addr,
+			false, nullptr, error_message);
+	wasm_trace("createSingleplayerServer: Server created, starting");
+	server->start();
+	wasm_trace("createSingleplayerServer: Server started");
+
+	copyServerClientCache();
+
+	return true;
+}""",
+    )
+
+    t = replace(
+        t,
+        """	showOverlayMessage(N_("Creating client..."), dtime, 10);
+
+	draw_control = new MapDrawControl();""",
+        """	showOverlayMessage(N_("Creating client..."), dtime, 10);
+	wasm_trace("createClient: overlay done, connecting");
+
+	draw_control = new MapDrawControl();""",
+    )
+
+    t = replace(
+        t,
+        """#if defined(__ANDROID__) || defined(__IOS__)
+	porting::notifyServerConnect(!simple_singleplayer_mode);
+#endif
+
+	if (!getServerContent()) {""",
+        """#if defined(__ANDROID__) || defined(__IOS__)
+	porting::notifyServerConnect(!simple_singleplayer_mode);
+#endif
+	wasm_trace("createClient: connected, fetching content");
+
+	if (!getServerContent()) {""",
+    )
+
+    t = replace(
+        t,
+        """		return false;
+	}
+
+	auto *scsf = new GameGlobalShaderConstantSetterFactory(
+			&runData.disable_fog, &runData.fog_range, client);""",
+        """		return false;
+	}
+	wasm_trace("createClient: content received");
+
+	auto *scsf = new GameGlobalShaderConstantSetterFactory(
+			&runData.disable_fog, &runData.fog_range, client);""",
+    )
+
+    t = replace(
+        t,
+        """	if (!client->afterContentReceived()) {
+		infostream << "Connect aborted [Escape]" << std::endl;
+		return false;
+	}
+
+	m_rendering_engine->draw_load_cleanup();
+
+	/* Camera
+	 */
+	camera = new Camera(*draw_control, client, m_rendering_engine);""",
+        """	if (!client->afterContentReceived()) {
+		infostream << "Connect aborted [Escape]" << std::endl;
+		return false;
+	}
+	wasm_trace("createClient: afterContentReceived done");
+
+	m_rendering_engine->draw_load_cleanup();
+	wasm_trace("createClient: draw_load_cleanup done");
+
+	/* Camera
+	 */
+	camera = new Camera(*draw_control, client, m_rendering_engine);""",
+    )
+
+    t = replace(
+        t,
+        """	/* Skybox
+	 */
+	sky = new Sky(-1, m_rendering_engine, texture_src, shader_src);
+	scsf->setSky(sky);
+	skybox = NULL;	// This is used/set later on in the main run loop""",
+        """	/* Skybox
+	 */
+	sky = new Sky(-1, m_rendering_engine, texture_src, shader_src);
+	scsf->setSky(sky);
+	skybox = NULL;	// This is used/set later on in the main run loop
+	wasm_trace("createClient: sky created");""",
+    )
+
+    t = replace(
+        t,
+        """	if (!initGui())
+		return false;
+
+	/* Set window caption
+	 */""",
+        """	if (!initGui())
+		return false;
+	wasm_trace("createClient: gui initialized");
+
+	/* Set window caption
+	 */""",
+    )
+
+    t = replace(
+        t,
+        """	if (mapper && client->modsLoaded())
+		client->getScript()->on_minimap_ready(mapper);
+
+	return true;
+}""",
+        """	if (mapper && client->modsLoaded())
+		client->getScript()->on_minimap_ready(mapper);
+	wasm_trace("createClient: done");
+
+	return true;
+}""",
+    )
+
+    t = replace(
+        t,
+        """	bool result = true;
+	while ((result = m_rendering_engine->run())) {
+
+		fps_control.limit(device, &dtime);
+
+		// Update client and server
+		client->step(dtime);
+
+		if (server != NULL)
+			server->step(dtime);
+
+		// End condition
+		if (client->mediaReceived() && client->itemdefReceived() &&
+				client->nodedefReceived()) {
+			break;
+		}""",
+        """	bool result = true;
+	wasm_trace("getServerContent: begin");
+	int wasm_content_stage = -1;
+	int wasm_content_iter = 0;
+	while ((result = m_rendering_engine->run())) {
+
+		fps_control.limit(device, &dtime);
+
+		bool trace_iter = ++wasm_content_iter <= 3 || wasm_content_iter % 50 == 0;
+		if (trace_iter)
+			wasm_trace("getServerContent: client step begin");
+
+		// Update client and server
+		client->step(dtime);
+
+		if (trace_iter)
+			wasm_trace("getServerContent: client step done");
+
+		if (server != NULL) {
+			if (trace_iter)
+				wasm_trace("getServerContent: server step begin");
+			server->step(dtime);
+			if (trace_iter)
+				wasm_trace("getServerContent: server step done");
+		}
+
+		int content_stage = !client->mediaReceived() ? 0 :
+				(!client->itemdefReceived() ? 1 :
+				(!client->nodedefReceived() ? 2 : 3));
+		if (content_stage != wasm_content_stage) {
+			wasm_content_stage = content_stage;
+			wasm_trace(content_stage == 0 ? "getServerContent: waiting media" :
+					content_stage == 1 ? "getServerContent: waiting itemdef" :
+					content_stage == 2 ? "getServerContent: waiting nodedef" :
+					"getServerContent: content ready");
+		}
+
+		// End condition
+		if (client->mediaReceived() && client->itemdefReceived() &&
+				client->nodedefReceived()) {
+			wasm_trace("getServerContent: breaking out");
+			break;
+		}""",
+    )
+
+    t = replace(
+        t,
+        """inline void Game::step(f32 dtime)
+{
+	if (server)
+		server->step(dtime);
+
+	client->step(dtime);
+}""",
+        """inline void Game::step(f32 dtime)
+{
+	if (server) {
+		wasm_trace("Game::step: server begin");
+		server->step(dtime);
+		wasm_trace("Game::step: server done");
+	}
+	wasm_trace("Game::step: client begin");
+	client->step(dtime);
+	wasm_trace("Game::step: client done");
+}""",
+    )
+
+    t = replace(
+        t,
+        """	TimeTaker tt_draw("Draw scene", nullptr, PRECISION_MICRO);
+	driver->beginScene(true, true, skycolor);""",
+        """	TimeTaker tt_draw("Draw scene", nullptr, PRECISION_MICRO);
+	wasm_trace("updateFrame: beginScene begin");
+	driver->beginScene(true, true, skycolor);
+	wasm_trace("updateFrame: beginScene done");""",
+    )
+
+    t = replace(
+        t,
+        """	m_rendering_engine->draw_scene(skycolor, show_hud,
+			m_game_ui->m_flags.show_minimap, draw_wield_tool, draw_crosshair,
+			m_game_ui->m_flags.show_nametags);""",
+        """	wasm_trace("updateFrame: draw_scene begin");
+	m_rendering_engine->draw_scene(skycolor, show_hud,
+			m_game_ui->m_flags.show_minimap, draw_wield_tool, draw_crosshair,
+			m_game_ui->m_flags.show_nametags);
+	wasm_trace("updateFrame: draw_scene done");""",
+    )
+
+    t = replace(
+        t,
+        """	/*
+		==================== End scene ====================
+	*/
+	driver->endScene();
+
+	stats->drawtime = tt_draw.stop(true);""",
+        """	/*
+		==================== End scene ====================
+	*/
+	wasm_trace("updateFrame: endScene begin");
+	driver->endScene();
+	wasm_trace("updateFrame: endScene done");
+
+	stats->drawtime = tt_draw.stop(true);""",
+    )
     return t
 
 
@@ -1200,21 +1664,168 @@ extern "C" void external_pause_game""",
 def patch_client_cpp(t: str) -> str:
     t = replace(
         t,
+        """extern gui::IGUIEnvironment* guienv;""",
+        """extern gui::IGUIEnvironment* guienv;
+#ifdef __EMSCRIPTEN__
+void wasm_trace(const char *msg);
+#endif""",
+    )
+    t = replace(
+        t,
+        """void Client::step(float dtime)
+{
+	// Limit a bit
+	if (dtime > 2.0)
+		dtime = 2.0;""",
+        """void Client::step(float dtime)
+{
+	wasm_trace("Client::step begin");
+	// Limit a bit
+	if (dtime > 2.0)
+		dtime = 2.0;""",
+    )
+    t = replace(
+        t,
         """	ReceiveAll();
 
 	/*
 		Packet counter
 	*/""",
         """	ReceiveAll();
+	wasm_trace("Client::step: ReceiveAll done");
 
 #ifdef __EMSCRIPTEN__
 	// Single-threaded: build a small slice of pending block meshes each frame.
 	m_mesh_update_thread.stepWasm();
+	wasm_trace("Client::step: stepWasm done");
 #endif
 
 	/*
 		Packet counter
 	*/""",
+    )
+    t = replace(
+        t,
+        """	// Step environment (also handles player controls)
+	m_env.step(dtime);
+	m_sound->step(dtime);""",
+        """	// Step environment (also handles player controls)
+	wasm_trace("Client::step: env begin");
+	m_env.step(dtime);
+	wasm_trace("Client::step: env done");
+	m_sound->step(dtime);""",
+    )
+    t = replace(
+        t,
+        """#if USE_SQLITE
+	// Write server map
+	if (m_localdb && m_localdb_save_interval.step(dtime,
+			m_cache_save_interval)) {
+		m_localdb->endSave();
+		m_localdb->beginSave();
+	}
+#endif
+}""",
+        """#if USE_SQLITE
+	// Write server map
+	if (m_localdb && m_localdb_save_interval.step(dtime,
+			m_cache_save_interval)) {
+		m_localdb->endSave();
+		m_localdb->beginSave();
+	}
+#endif
+	wasm_trace("Client::step end");
+}""",
+    )
+    t = replace(
+        t,
+        """	infostream<<"Client::afterContentReceived() started"<<std::endl;
+	assert(m_itemdef_received); // pre-condition
+	assert(m_nodedef_received); // pre-condition
+	assert(mediaReceived()); // pre-condition""",
+        """	infostream<<"Client::afterContentReceived() started"<<std::endl;
+	wasm_trace("afterContentReceived: begin");
+	assert(m_itemdef_received); // pre-condition
+	assert(m_nodedef_received); // pre-condition
+	assert(mediaReceived()); // pre-condition""",
+    )
+    t = replace(
+        t,
+        """	m_tsrc->rebuildImagesAndTextures();
+	delete[] text;""",
+        """	m_tsrc->rebuildImagesAndTextures();
+	wasm_trace("afterContentReceived: images and textures rebuilt");
+	delete[] text;""",
+    )
+    t = replace(
+        t,
+        """	m_shsrc->rebuildShaders();
+	delete[] text;""",
+        """	m_shsrc->rebuildShaders();
+	wasm_trace("afterContentReceived: shaders rebuilt");
+	delete[] text;""",
+    )
+    t = replace(
+        t,
+        """	m_nodedef->runNodeResolveCallbacks();
+	delete[] text;""",
+        """	m_nodedef->runNodeResolveCallbacks();
+	wasm_trace("afterContentReceived: node aliases updated");
+	delete[] text;""",
+    )
+    t = replace(
+        t,
+        """	// Update node textures and assign shaders to each tile
+	infostream<<"- Updating node textures"<<std::endl;""",
+        """	// Update node textures and assign shaders to each tile
+	wasm_trace("afterContentReceived: updateTextures begin");
+	infostream<<"- Updating node textures"<<std::endl;""",
+    )
+    t = replace(
+        t,
+        """	bool result = m_nodedef->updateTextures(this, &tu_args);
+	delete[] tu_args.text_base;
+
+	if (!result || *m_connect_aborted)
+		return false;""",
+        """	bool result = m_nodedef->updateTextures(this, &tu_args);
+	wasm_trace("afterContentReceived: updateTextures done");
+	delete[] tu_args.text_base;
+
+	if (!result || *m_connect_aborted)
+		return false;""",
+    )
+    t = replace(
+        t,
+        """	// Start mesh update thread after setting up content definitions
+	infostream<<"- Starting mesh update thread"<<std::endl;
+	m_mesh_update_thread.start();
+
+	m_state = LC_Ready;
+	sendReady();""",
+        """	// Start mesh update thread after setting up content definitions
+	infostream<<"- Starting mesh update thread"<<std::endl;
+	m_mesh_update_thread.start();
+	wasm_trace("afterContentReceived: mesh update thread started");
+
+	m_state = LC_Ready;
+	wasm_trace("afterContentReceived: sending ready");
+	sendReady();
+	wasm_trace("afterContentReceived: ready sent");""",
+    )
+    t = replace(
+        t,
+        """	infostream<<"Client::afterContentReceived() done"<<std::endl;
+	delete[] text;
+
+	return true;
+}""",
+        """	infostream<<"Client::afterContentReceived() done"<<std::endl;
+	wasm_trace("afterContentReceived: done");
+	delete[] text;
+
+	return true;
+}""",
     )
     return t
 
@@ -1499,6 +2110,7 @@ class ClientNotFoundException""",
         """#include "gameparams.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+void wasm_trace(const char *msg);
 static bool g_wasm_server_initial_step_done = false;
 #endif
 
@@ -1553,8 +2165,12 @@ class ClientNotFoundException""",
 		try {
 			bool initial = !g_wasm_server_initial_step_done;
 			g_wasm_server_initial_step_done = true;
+			wasm_trace("Server::step: AsyncRunStep begin");
 			AsyncRunStep(initial);
+			wasm_trace("Server::step: AsyncRunStep done");
+			wasm_trace("Server::step: Receive begin");
 			Receive();
+			wasm_trace("Server::step: Receive done");
 		} catch (con::PeerNotFoundException &e) {
 			infostream << "Server: PeerNotFoundException" << std::endl;
 		} catch (ClientNotFoundException &e) {
@@ -1592,7 +2208,9 @@ class ClientNotFoundException""",
 			m_emerge->startThreads();
 		}
 #ifdef __EMSCRIPTEN__
+		wasm_trace("Server::AsyncRunStep: emerge begin");
 		m_emerge->step();
+		wasm_trace("Server::AsyncRunStep: emerge done");
 #endif
 	}""",
     )
@@ -1617,6 +2235,40 @@ class ClientNotFoundException""",
 	}
 
 	m_shutdown_state.tick(dtime, this);""",
+    )
+
+    t = replace(
+        t,
+        """	{
+		// Send blocks to clients
+		SendBlocks(dtime);
+	}
+
+	if((dtime < 0.001) && !initial_step)
+		return;""",
+        """	{
+		// Send blocks to clients
+		wasm_trace("Server::AsyncRunStep: SendBlocks begin");
+		SendBlocks(dtime);
+		wasm_trace("Server::AsyncRunStep: SendBlocks done");
+	}
+
+	if((dtime < 0.001) && !initial_step) {
+		wasm_trace("Server::AsyncRunStep: early return");
+		return;
+	}""",
+    )
+
+    t = replace(
+        t,
+        """		// Step environment
+		m_env->step(dtime);
+	}""",
+        """		// Step environment
+		wasm_trace("Server::AsyncRunStep: env step begin");
+		m_env->step(dtime);
+		wasm_trace("Server::AsyncRunStep: env step done");
+	}""",
     )
     return t
 
@@ -1966,6 +2618,211 @@ def patch_shader_cpp(t: str) -> str:
 		// program and inserts its main() wrapper after that line.
 		shaders_header << "#version 100\\n";""",
     )
+    t = replace(
+        t,
+        """	// Only the nodes read the lights around them
+	const bool lights = name == "nodes_shader" && smooth_lighting && point_lights;
+	// The name a driver without a shader compiler picks its prebuilt program by, branch included
+	vertex_shader = "//SHADER:" + name + shaderVariant(name, material_type,
+			shaderinfo.base_material, lights) + "\\n" + vertex_shader;""",
+        """	// Only the nodes read the lights around them
+	const bool lights = name == "nodes_shader" && smooth_lighting && point_lights;
+	// The name a driver without a shader compiler picks its prebuilt program by, branch included
+	std::string shader_marker = "//SHADER:" + name + shaderVariant(name, material_type,
+			shaderinfo.base_material, lights) + "\\n";
+#ifdef __EMSCRIPTEN__
+	// Irrlicht's COGLES3Driver recognises #version only as the very first token
+	// and inserts its main() wrapper right after that line. Keep the marker below it.
+	if (use_gles && !vertex_shader.empty() && vertex_shader[0] == '#') {
+		size_t version_end = vertex_shader.find('\\n');
+		if (version_end != std::string::npos)
+			vertex_shader.insert(version_end + 1, shader_marker);
+		else
+			vertex_shader += shader_marker;
+	} else
+#endif
+		vertex_shader = shader_marker + vertex_shader;""",
+    )
+    t = replace(
+        t,
+        """#ifndef NDEBUG
+		dumpShaderProgram(warningstream, "Vertex", vertex_shader);""",
+        """#if !defined(NDEBUG) || defined(__EMSCRIPTEN__)
+		dumpShaderProgram(warningstream, "Vertex", vertex_shader);""",
+    )
+    return t
+
+
+def patch_inputhandler_cpp(t: str) -> str:
+    t = replace(
+        t,
+        """#include "settings.h"
+""",
+        """#include "settings.h"
+#include "log.h"
+""",
+    )
+    t = replace(
+        t,
+        """	} else if (event.EventType == irr::EET_LOG_TEXT_EVENT) {
+		if (event.LogEvent.Level == irr::ELL_ERROR)
+			RenderingEngine::noteEngineError(event.LogEvent.Text);
+#ifndef NDEBUG""",
+        """	} else if (event.EventType == irr::EET_LOG_TEXT_EVENT) {
+		if (event.LogEvent.Level == irr::ELL_ERROR)
+			RenderingEngine::noteEngineError(event.LogEvent.Text);
+#ifdef __EMSCRIPTEN__
+		{
+			static const LogLevel irr_loglev_conv[] = {
+					LL_VERBOSE, // ELL_DEBUG
+					LL_INFO,    // ELL_INFORMATION
+					LL_WARNING, // ELL_WARNING
+					LL_ERROR,   // ELL_ERROR
+					LL_NONE,    // ELL_NONE
+			};
+			if ((int)event.LogEvent.Level < (int)(sizeof(irr_loglev_conv) / sizeof(irr_loglev_conv[0])))
+				g_logger.log(irr_loglev_conv[event.LogEvent.Level],
+						std::string("Irrlicht: ") + event.LogEvent.Text);
+		}
+#endif
+#ifndef NDEBUG""",
+    )
+    return t
+
+
+def patch_render_core(t: str) -> str:
+    t = replace(
+        t,
+        """#include "client/shadows/dynamicshadowsrender.h"
+""",
+        """#include "client/shadows/dynamicshadowsrender.h"
+#ifdef __EMSCRIPTEN__
+void wasm_trace(const char *msg);
+#endif
+""",
+    )
+    t = replace(
+        t,
+        """void RenderingCore::draw3D()
+{
+	smgr->drawAll();
+	if (shadow_renderer)
+		shadow_renderer->drawDebug();
+
+	driver->setTransform(video::ETS_WORLD, core::IdentityMatrix);
+	if (!show_hud)
+		return;
+	hud->drawBlockBounds();
+	hud->drawSelectionMesh();
+	if (draw_wield_tool)
+		camera->drawWieldedTool();
+}""",
+        """void RenderingCore::draw3D()
+{
+	wasm_trace("draw3D: smgr->drawAll begin");
+	smgr->drawAll();
+	wasm_trace("draw3D: smgr->drawAll done");
+	if (shadow_renderer)
+		shadow_renderer->drawDebug();
+
+	driver->setTransform(video::ETS_WORLD, core::IdentityMatrix);
+	if (!show_hud)
+		return;
+	wasm_trace("draw3D: hud overlays begin");
+	hud->drawBlockBounds();
+	hud->drawSelectionMesh();
+	if (draw_wield_tool)
+		camera->drawWieldedTool();
+	wasm_trace("draw3D: done");
+}""",
+    )
+    t = replace(
+        t,
+        """void RenderingCore::drawHUD()
+{
+	if (show_hud && draw_crosshair)
+		hud->drawCrosshair();
+	
+	hud->drawLuaElements(camera->getOffset(), show_hud);
+
+	if (show_hud) {
+		if (draw_nametags)
+			camera->drawNametags();
+		if (mapper && show_minimap)
+			mapper->drawMinimap();
+	}
+	guienv->drawAll();""",
+        """void RenderingCore::drawHUD()
+{
+	wasm_trace("drawHUD: begin");
+	if (show_hud && draw_crosshair)
+		hud->drawCrosshair();
+	
+	wasm_trace("drawHUD: lua elements begin");
+	hud->drawLuaElements(camera->getOffset(), show_hud);
+	wasm_trace("drawHUD: lua elements done");
+
+	if (show_hud) {
+		if (draw_nametags)
+			camera->drawNametags();
+		if (mapper && show_minimap)
+			mapper->drawMinimap();
+	}
+	wasm_trace("drawHUD: guienv drawAll begin");
+	guienv->drawAll();
+	wasm_trace("drawHUD: guienv drawAll done");""",
+    )
+    t = replace(
+        t,
+        """void RenderingCore::drawPostFx()
+{
+	client->getEnv().getClientMap().renderPostFx(camera->getCameraMode());
+}""",
+        """void RenderingCore::drawPostFx()
+{
+	wasm_trace("drawPostFx: begin");
+	client->getEnv().getClientMap().renderPostFx(camera->getCameraMode());
+	wasm_trace("drawPostFx: done");
+}""",
+    )
+    return t
+
+
+def patch_render_plain(t: str) -> str:
+    t = replace(
+        t,
+        """#include "plain.h"
+#include "settings.h"
+""",
+        """#include "plain.h"
+#include "settings.h"
+#ifdef __EMSCRIPTEN__
+void wasm_trace(const char *msg);
+#endif
+""",
+    )
+    t = replace(
+        t,
+        """void RenderingCorePlain::drawAll()
+{
+	draw3D();
+	drawPostFx();
+	upscale();
+	drawHUD();
+}""",
+        """void RenderingCorePlain::drawAll()
+{
+	wasm_trace("drawAll: begin");
+	draw3D();
+	wasm_trace("drawAll: draw3D done");
+	drawPostFx();
+	wasm_trace("drawAll: drawPostFx done");
+	upscale();
+	wasm_trace("drawAll: upscale done");
+	drawHUD();
+	wasm_trace("drawAll: done");
+}""",
+    )
     return t
 
 
@@ -2023,6 +2880,9 @@ patch("src/emerge.cpp", patch_emerge_cpp)
 patch("src/script/lua_api/l_http.h", patch_l_http_h)
 patch("src/script/lua_api/l_http.cpp", patch_l_http)
 patch("src/client/shader.cpp", patch_shader_cpp)
+patch("src/client/inputhandler.cpp", patch_inputhandler_cpp)
+patch("src/client/render/core.cpp", patch_render_core)
+patch("src/client/render/plain.cpp", patch_render_plain)
 patch("src/gui/guiEngine.cpp", patch_guiengine)
 
 print("All MultiCraft patches applied successfully.")

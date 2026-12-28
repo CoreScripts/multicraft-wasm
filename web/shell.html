@@ -130,6 +130,7 @@
 <script>
   var MC_DEBUG_MAX_LINES = 800;
   var mcDebugEntries = [];
+  window.MC_TRACE = /[?&]trace=1(?:&|$)/.test(window.location.search);
 
   function mcDebugStamp() {
     try {

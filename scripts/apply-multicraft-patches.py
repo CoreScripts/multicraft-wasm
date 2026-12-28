@@ -146,7 +146,14 @@ endif()""",
         """if(BUILD_CLIENT)
 	find_package(Freetype REQUIRED)
 
-	find_library(HARFBUZZ_LIBRARY NAMES harfbuzz libharfbuzz)""",
+	find_library(HARFBUZZ_LIBRARY NAMES harfbuzz libharfbuzz)
+	find_path(HARFBUZZ_INCLUDE_DIR NAMES harfbuzz/hb.h hb.h PATHS)
+	if (HARFBUZZ_LIBRARY AND HARFBUZZ_INCLUDE_DIR)
+		message(STATUS "HarfBuzz found.")
+		include_directories(${HARFBUZZ_INCLUDE_DIR})
+	endif()
+	
+	if (USE_HARFBUZZ_RASTER)""",
         """if(BUILD_CLIENT)
 	if(EMSCRIPTEN)
 		message(STATUS "Using FreeType from the WASM dependency prefix.")
@@ -154,7 +161,19 @@ endif()""",
 		find_package(Freetype REQUIRED)
 	endif()
 
-	find_library(HARFBUZZ_LIBRARY NAMES harfbuzz libharfbuzz)""",
+	find_library(HARFBUZZ_LIBRARY NAMES harfbuzz libharfbuzz)
+	find_path(HARFBUZZ_INCLUDE_DIR NAMES harfbuzz/hb.h hb.h PATHS)
+	if (HARFBUZZ_LIBRARY AND HARFBUZZ_INCLUDE_DIR)
+		message(STATUS "HarfBuzz found.")
+		include_directories(${HARFBUZZ_INCLUDE_DIR})
+	endif()
+	if(EMSCRIPTEN)
+		# HarfBuzz is not part of the first single-threaded WASM dependency set.
+		set(HARFBUZZ_LIBRARY "")
+		set(HARFBUZZ_RASTER_LIBS "")
+	endif()
+	
+	if (USE_HARFBUZZ_RASTER)""",
     )
 
     t = replace(

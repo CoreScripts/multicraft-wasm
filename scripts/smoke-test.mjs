@@ -104,7 +104,7 @@ try {
     browserLogs.push('[page.crash] Renderer process crashed');
   });
 
-  await page.goto(url, { waitUntil: 'load', timeout: 120000 });
+  await page.goto(url, { waitUntil: 'load', timeout: 180000 });
 
   async function inspect() {
     return page.evaluate(() => {
@@ -124,6 +124,8 @@ try {
         statusText: status ? status.innerText : '',
         debugText,
         bodyText: body,
+        soundInitialized: /Audio: Global Initialized/.test(debugText),
+        soundDummy: /Using dummy audio/.test(debugText) || /Sound disabled/.test(debugText),
         canvas: canvas ? { width: canvas.width, height: canvas.height } : null,
       };
     });
@@ -131,7 +133,7 @@ try {
 
   const start = Date.now();
   let state = null;
-  while (Date.now() - start < 180000) {
+  while (Date.now() - start < 360000) {
     if (pageCrashed) {
       state = Object.assign({}, state || {}, { hidden: false, fatal: true });
       break;
@@ -165,6 +167,8 @@ try {
     hidden: state ? state.hidden : false,
     statusError: state ? state.statusError : false,
     fatal: state ? state.fatal : false,
+    soundInitialized: state ? state.soundInitialized : false,
+    soundDummy: state ? state.soundDummy : false,
     statusText: state ? state.statusText : '',
     canvas: state ? state.canvas : null,
   }, null, 2));
@@ -204,7 +208,86 @@ try {
     log(`Screenshot failed: ${err && (err.message || err)}`);
   }
 
-  const passed = !!(state && state.hidden && !state.statusError && !state.fatal && !pageCrashed);
+  let passed = !!(state && state.hidden && !state.statusError && !state.fatal && !pageCrashed);
+
+  // Touch controls overlay, settings toggle and synthetic input check.
+  if (passed) {
+    try {
+      const touchCheck = await page.evaluate(async () => {
+        const settingsBtn = document.getElementById('settings-toggle');
+        const panel = document.getElementById('settings-panel');
+        const sw = document.getElementById('touch-switch');
+        const controls = document.getElementById('touch-controls');
+        const up = document.getElementById('tc-up');
+        if (!settingsBtn || !panel || !sw || !controls || !up) {
+          return { ok: false, reason: 'touch controls DOM missing' };
+        }
+        const api = window.MultiCraftTouch;
+        const detected = api ? api.isTouchDevice() : null;
+        const before = sw.getAttribute('aria-checked');
+        const beforeVisible = getComputedStyle(controls).display !== 'none';
+        settingsBtn.click();
+        const panelOpened = !panel.classList.contains('hidden');
+        sw.click();
+        const after = sw.getAttribute('aria-checked');
+        const stored = (() => { try { return localStorage.getItem('multicraft.touchControls'); } catch (e) { return null; } })();
+        const afterVisible = getComputedStyle(controls).display !== 'none';
+
+        const events = [];
+        const canvas = document.getElementById('canvas');
+        const onKey = (ev) => events.push(ev.type + ':' + ev.code);
+        canvas.addEventListener('keydown', onKey, true);
+        canvas.addEventListener('keyup', onKey, true);
+        const rect = up.getBoundingClientRect();
+        const init = {
+          bubbles: true, cancelable: true, pointerId: 91, pointerType: 'touch',
+          isPrimary: true, button: 0, buttons: 1,
+          clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2
+        };
+        try {
+          up.dispatchEvent(new PointerEvent('pointerdown', init));
+          up.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0 }));
+        } catch (e) {}
+        await new Promise((resolve) => setTimeout(resolve, 140));
+        canvas.removeEventListener('keydown', onKey, true);
+        canvas.removeEventListener('keyup', onKey, true);
+
+        const keyDown = events.includes('keydown:KeyW');
+        const keyUp = events.includes('keyup:KeyW');
+        const expectedStored = after === 'true' ? 'on' : 'off';
+        return {
+          ok: panelOpened && before !== after && stored === expectedStored && afterVisible && keyDown && keyUp,
+          detectedTouchDevice: detected,
+          panelOpened,
+          before,
+          after,
+          stored,
+          beforeVisible,
+          afterVisible,
+          keyDown,
+          keyUp,
+          events,
+        };
+      });
+      log('=== TOUCH CONTROLS CHECK ===');
+      log(JSON.stringify(touchCheck, null, 2));
+      if (!touchCheck.ok) {
+        passed = false;
+      } else {
+        try {
+          const touchShot = screenshotFile.replace(/\.png$/i, '') + '-touch.png';
+          await page.screenshot({ path: touchShot, fullPage: false });
+          log(`Saved touch controls screenshot to ${touchShot}`);
+        } catch (err) {
+          log(`Touch screenshot failed: ${err && (err.message || err)}`);
+        }
+      }
+    } catch (err) {
+      log(`Touch controls check failed: ${err && (err.message || err)}`);
+      passed = false;
+    }
+  }
+
   log(`SMOKE TEST: ${passed ? 'PASS' : 'FAIL'}`);
   exitCode = passed ? 0 : 1;
 } catch (err) {

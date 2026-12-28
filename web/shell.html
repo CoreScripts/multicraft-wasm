@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>MultiCraft WASM</title>
 <style>
   :root { color-scheme: dark; }
@@ -10,19 +10,22 @@
     margin: 0; padding: 0; width: 100%; height: 100%;
     background: #0d1015; color: #e6edf3;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    overflow: hidden;
+    overflow: hidden; overscroll-behavior: none; touch-action: none;
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
   }
   #app {
     position: fixed; inset: 0; display: flex; flex-direction: column;
     background: radial-gradient(circle at 50% 0%, #17202b 0%, #0d1015 65%);
+    touch-action: none;
   }
   #topbar {
     position: relative; z-index: 20;
     flex: 0 0 auto; height: 34px; display: flex; align-items: center;
-    justify-content: space-between; gap: 8px; padding: 0 8px 0 12px;
+    justify-content: space-between; gap: 8px;
+    padding: 0 calc(8px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left));
     background: rgba(10, 13, 18, 0.92); border-bottom: 1px solid #1f2933;
     font-size: 13px; letter-spacing: 0.02em; color: #9fb0c3;
-    user-select: none; -webkit-user-select: none;
+    user-select: none; -webkit-user-select: none; touch-action: manipulation;
   }
   #topbar strong { color: #d7e3f0; font-weight: 600; white-space: nowrap; }
   #topbar .subtitle {
@@ -33,17 +36,27 @@
     flex: 0 0 auto; appearance: none; -webkit-appearance: none;
     border: 1px solid #2a3a4d; border-radius: 6px; padding: 4px 9px;
     background: #141c26; color: #c6d5e6; font-size: 12px; line-height: 1.2;
-    font-family: inherit; cursor: pointer;
+    font-family: inherit; cursor: pointer; touch-action: manipulation;
   }
   #debug-toggle:active { background: #1e2b3a; }
+  .topbar-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+  #settings-toggle {
+    appearance: none; -webkit-appearance: none;
+    border: 1px solid #2a3a4d; border-radius: 6px; padding: 4px 6px;
+    background: #141c26; color: #c6d5e6; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    font-family: inherit; cursor: pointer; touch-action: manipulation;
+  }
+  #settings-toggle svg { display: block; width: 15px; height: 15px; fill: currentColor; }
+  #settings-toggle:active, #settings-toggle[aria-expanded="true"] { background: #1e2b3a; }
   #stage {
     position: relative; flex: 1 1 auto; min-height: 0;
     display: flex; align-items: center; justify-content: center;
-    background: #05070a;
+    background: #05070a; touch-action: none; overscroll-behavior: none;
   }
   #canvas {
     display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%;
-    background: #10151c; outline: none; border: 0;
+    background: #10151c; outline: none; border: 0; touch-action: none;
   }
   #status {
     position: absolute; inset: 0; display: flex; flex-direction: column;
@@ -81,12 +94,12 @@
     flex: 0 0 auto; appearance: none; -webkit-appearance: none;
     border: 1px solid #2a3a4d; border-radius: 5px; padding: 4px 8px;
     background: #141c26; color: #c6d5e6; font-size: 11px; line-height: 1.2;
-    font-family: inherit; cursor: pointer;
+    font-family: inherit; cursor: pointer; touch-action: manipulation;
   }
   .debug-btn:active { background: #1e2b3a; }
   #debug-log {
     flex: 1 1 auto; min-height: 48px; overflow: auto;
-    -webkit-overflow-scrolling: touch; padding: 7px 9px;
+    -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 7px 9px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 11px; line-height: 1.45;
     white-space: pre-wrap; overflow-wrap: anywhere;
@@ -99,6 +112,78 @@
   .dline.err { color: #ffd479; }
   .dline.error { color: #ff9b93; font-weight: 600; }
   .dline.warn { color: #ffd479; }
+
+  #settings-panel {
+    position: fixed; top: calc(40px + env(safe-area-inset-top));
+    right: calc(8px + env(safe-area-inset-right)); z-index: 45;
+    min-width: 210px; padding: 10px 12px;
+    background: rgba(10, 14, 19, 0.97); border: 1px solid #2b3a4a;
+    border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    color: #d7e3f0; font-size: 12px; touch-action: manipulation;
+  }
+  #settings-panel.hidden { display: none; }
+  .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .settings-label { color: #c6d5e6; }
+  #touch-switch {
+    position: relative; flex: 0 0 auto; width: 42px; height: 24px; padding: 0;
+    appearance: none; -webkit-appearance: none; border-radius: 999px;
+    border: 1px solid #33475c; background: #23303f; cursor: pointer;
+    touch-action: manipulation;
+  }
+  #touch-switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: #9fb0c3; transition: transform 0.15s ease, background 0.15s ease;
+  }
+  #touch-switch[aria-checked="true"] { background: #1f4b37; border-color: #2d7a58; }
+  #touch-switch[aria-checked="true"]::after { transform: translateX(18px); background: #7ee2b8; }
+
+  #touch-controls {
+    --tc-btn: clamp(46px, 8.2vmin, 62px);
+    position: absolute; inset: 0; z-index: 12;
+    display: none; pointer-events: none;
+    user-select: none; -webkit-user-select: none;
+  }
+  body.mc-touch-on.mc-game-ready #touch-controls { display: block; }
+  .tc-cluster { position: absolute; pointer-events: none; }
+  .tc-pad {
+    left: calc(14px + env(safe-area-inset-left));
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: repeat(3, var(--tc-btn));
+    grid-template-rows: repeat(3, var(--tc-btn));
+    gap: 5px;
+  }
+  .tc-actions {
+    right: calc(14px + env(safe-area-inset-right));
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: repeat(3, var(--tc-btn));
+    grid-template-rows: repeat(2, var(--tc-btn));
+    gap: 7px;
+  }
+  .tc-btn {
+    pointer-events: auto; touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    appearance: none; -webkit-appearance: none;
+    border: 1px solid rgba(145, 170, 194, 0.32); border-radius: 15px;
+    background: rgba(11, 16, 22, 0.58); color: #dbe7f3;
+    font-family: inherit; font-size: 10px; font-weight: 600;
+    letter-spacing: 0.04em; text-transform: uppercase;
+    display: flex; align-items: center; justify-content: center;
+    padding: 0; margin: 0; line-height: 1;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  }
+  .tc-btn.tc-arrow { font-size: 15px; letter-spacing: 0; text-transform: none; }
+  .tc-btn:active, .tc-btn.active {
+    background: rgba(70, 130, 185, 0.68);
+    border-color: rgba(170, 218, 255, 0.78); color: #fff;
+  }
+  #tc-up { grid-column: 2; grid-row: 1; }
+  #tc-left { grid-column: 1; grid-row: 2; }
+  #tc-down { grid-column: 2; grid-row: 3; }
+  #tc-right { grid-column: 3; grid-row: 2; }
 </style>
 </head>
 <body>
@@ -106,14 +191,42 @@
   <div id="topbar">
     <strong>MultiCraft</strong>
     <span class="subtitle">single-threaded WebAssembly &middot; saves stay in this browser</span>
-    <button id="debug-toggle" type="button" aria-expanded="false" aria-controls="debug-panel">Debug</button>
+    <div class="topbar-actions">
+      <button id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings-panel" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.61.22L2.05 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .61.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54a.5.5 0 0 0 .5.42h3.84a.5.5 0 0 0 .5-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96a.5.5 0 0 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+      </button>
+      <button id="debug-toggle" type="button" aria-expanded="false" aria-controls="debug-panel">Debug</button>
+    </div>
   </div>
   <div id="stage">
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <div id="touch-controls" aria-label="Touch controls">
+      <div class="tc-cluster tc-pad" role="group" aria-label="Movement">
+        <button id="tc-up" class="tc-btn tc-arrow" type="button" data-key="KeyW" aria-label="Move forward (W)">&#9650;</button>
+        <button id="tc-left" class="tc-btn tc-arrow" type="button" data-key="KeyA" aria-label="Strafe left (A)">&#9664;</button>
+        <button id="tc-down" class="tc-btn tc-arrow" type="button" data-key="KeyS" aria-label="Move backward (S)">&#9660;</button>
+        <button id="tc-right" class="tc-btn tc-arrow" type="button" data-key="KeyD" aria-label="Strafe right (D)">&#9654;</button>
+      </div>
+      <div class="tc-cluster tc-actions" role="group" aria-label="Actions">
+        <button id="tc-sneak" class="tc-btn" type="button" data-key="ShiftLeft" aria-label="Sneak (Shift)">Sneak</button>
+        <button id="tc-inv" class="tc-btn" type="button" aria-label="Inventory (I)">Inv</button>
+        <button id="tc-pause" class="tc-btn" type="button" aria-label="Pause (Escape)">Pause</button>
+        <button id="tc-dig" class="tc-btn" type="button" aria-label="Dig or break block (left mouse)">Dig</button>
+        <button id="tc-place" class="tc-btn" type="button" aria-label="Place or use block (right mouse)">Place</button>
+        <button id="tc-jump" class="tc-btn" type="button" data-key="Space" aria-label="Jump (Space)">Jump</button>
+      </div>
+    </div>
     <div id="status">
       <div class="title" id="status-title">Starting MultiCraft</div>
       <div class="detail" id="status-detail">Loading persistent saves&hellip;</div>
     </div>
+  </div>
+</div>
+
+<div id="settings-panel" class="hidden" role="dialog" aria-label="Settings">
+  <div class="settings-row">
+    <span class="settings-label" id="touch-controls-label">Touch Controls</span>
+    <button id="touch-switch" type="button" role="switch" aria-checked="false" aria-labelledby="touch-controls-label"></button>
   </div>
 </div>
 
@@ -131,6 +244,71 @@
   var MC_DEBUG_MAX_LINES = 800;
   var mcDebugEntries = [];
   window.MC_TRACE = /[?&]trace=1(?:&|$)/.test(window.location.search);
+
+  // Audio unlock for iPad/iPhone Safari: track every AudioContext created by
+  // Emscripten's OpenAL/SDL backend and resume suspended contexts on the first
+  // user gesture. The constructor is wrapped before the Emscripten script runs.
+  var mcAudioContexts = [];
+  window.__mcAudioContexts = mcAudioContexts;
+  var mcAudioUnlocked = false;
+
+  function mcResumeAudioContext(ctx) {
+    if (!ctx) return;
+    try {
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+        var p = ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(function() {});
+      }
+    } catch (e) {}
+  }
+
+  function mcTrackAudioContext(ctx) {
+    if (!ctx) return ctx;
+    if (mcAudioContexts.indexOf(ctx) === -1) {
+      mcAudioContexts.push(ctx);
+      if (mcAudioUnlocked) mcResumeAudioContext(ctx);
+    }
+    return ctx;
+  }
+
+  function mcWrapAudioContextCtor(Ctor) {
+    if (typeof Ctor !== 'function') return Ctor;
+    function Wrapped(options) {
+      var ctx = arguments.length ? new Ctor(options) : new Ctor();
+      return mcTrackAudioContext(ctx);
+    }
+    Wrapped.prototype = Ctor.prototype;
+    try {
+      for (var k in Ctor) {
+        if (Object.prototype.hasOwnProperty.call(Ctor, k)) Wrapped[k] = Ctor[k];
+      }
+    } catch (e) {}
+    return Wrapped;
+  }
+
+  try {
+    if (window.AudioContext) window.AudioContext = mcWrapAudioContextCtor(window.AudioContext);
+    if (window.webkitAudioContext) window.webkitAudioContext = mcWrapAudioContextCtor(window.webkitAudioContext);
+  } catch (e) {}
+
+  window.__mcResumeAudio = function(reason) {
+    var first = !mcAudioUnlocked;
+    mcAudioUnlocked = true;
+    for (var i = 0; i < mcAudioContexts.length; i++) {
+      mcResumeAudioContext(mcAudioContexts[i]);
+    }
+    if (first) {
+      mcDebugAppend('info', 'Audio unlock: resumed ' + mcAudioContexts.length +
+        ' AudioContext(s)' + (reason ? ' on ' + reason : ''));
+    }
+  };
+
+  var mcAudioUnlockEvents = ['pointerdown', 'touchstart', 'mousedown', 'click', 'keydown'];
+  for (var mcAi = 0; mcAi < mcAudioUnlockEvents.length; mcAi++) {
+    window.addEventListener(mcAudioUnlockEvents[mcAi], function(ev) {
+      window.__mcResumeAudio(ev && ev.type);
+    }, { capture: true, passive: true });
+  }
 
   function mcDebugStamp() {
     try {
@@ -385,6 +563,7 @@
   window.MultiCraftHideStatus = function() {
     var status = document.getElementById('status');
     if (status) status.classList.add('hidden');
+    document.body.classList.add('mc-game-ready');
     mcDebugAppend('info', 'Status hidden; game startup completed');
   };
 
@@ -483,6 +662,361 @@
     if (copy) copy.addEventListener('click', mcDebugCopy);
     mcDebugAppend('info', 'Shell initialized');
     mcDebugAppend('info', 'UA: ' + (navigator.userAgent || 'unknown'));
+  })();
+
+  // Mobile touch controls overlay: virtual D-pad mapped to W/A/S/D, action
+  // buttons mapped to Space/Shift/left mouse/right mouse/I/Esc, and touch-drag
+  // camera look on the open canvas area. No C++ changes are involved.
+  (function mcTouchInit() {
+    var STORAGE_KEY = 'multicraft.touchControls';
+    var canvas = document.getElementById('canvas');
+    var controls = document.getElementById('touch-controls');
+    var settingsToggle = document.getElementById('settings-toggle');
+    var settingsPanel = document.getElementById('settings-panel');
+    var touchSwitch = document.getElementById('touch-switch');
+    if (!canvas || !controls) return;
+
+    var coarseMedia = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+    function detectTouchDevice() {
+      if (coarseMedia && coarseMedia.matches) return true;
+      if (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) return true;
+      if (navigator.msMaxTouchPoints && navigator.msMaxTouchPoints > 0) return true;
+      return false;
+    }
+    var detectedTouch = detectTouchDevice();
+
+    function loadEnabled() {
+      try {
+        var stored = localStorage.getItem(STORAGE_KEY);
+        if (stored === 'on') return true;
+        if (stored === 'off') return false;
+      } catch (e) {}
+      return detectedTouch;
+    }
+
+    var enabled = loadEnabled();
+    var keyState = {};
+    var virtualMouseX = null;
+    var virtualMouseY = null;
+    var lookPointerId = null;
+    var lookLastX = 0;
+    var lookLastY = 0;
+
+    function keyInfo(code) {
+      switch (code) {
+        case 'KeyW': return { code: 'KeyW', key: 'w' };
+        case 'KeyA': return { code: 'KeyA', key: 'a' };
+        case 'KeyS': return { code: 'KeyS', key: 's' };
+        case 'KeyD': return { code: 'KeyD', key: 'd' };
+        case 'Space': return { code: 'Space', key: ' ' };
+        case 'ShiftLeft': return { code: 'ShiftLeft', key: 'Shift' };
+        case 'KeyI': return { code: 'KeyI', key: 'i' };
+        case 'Escape': return { code: 'Escape', key: 'Escape' };
+        default: return { code: code, key: '' };
+      }
+    }
+
+    function dispatchKey(code, down) {
+      var info = keyInfo(code);
+      var ev;
+      try {
+        ev = new KeyboardEvent(down ? 'keydown' : 'keyup', {
+          key: info.key, code: info.code, bubbles: true, cancelable: true, view: window
+        });
+      } catch (e) {
+        ev = document.createEvent('Event');
+        ev.initEvent(down ? 'keydown' : 'keyup', true, true);
+      }
+      try {
+        if (ev.key !== info.key) Object.defineProperty(ev, 'key', { value: info.key });
+        if (ev.code !== info.code) Object.defineProperty(ev, 'code', { value: info.code });
+      } catch (e2) {}
+      canvas.dispatchEvent(ev);
+    }
+
+    function setKey(code, down) {
+      if (down) {
+        if (keyState[code]) return;
+        keyState[code] = true;
+        dispatchKey(code, true);
+      } else {
+        if (!keyState[code]) return;
+        keyState[code] = false;
+        dispatchKey(code, false);
+      }
+    }
+
+    function releaseAllKeys() {
+      for (var code in keyState) {
+        if (keyState[code]) {
+          keyState[code] = false;
+          dispatchKey(code, false);
+        }
+      }
+    }
+
+    function canvasRect() {
+      return canvas.getBoundingClientRect();
+    }
+
+    function dispatchMousePointer(type, button, buttons, dx, dy) {
+      var rect = canvasRect();
+      if (virtualMouseX === null) {
+        virtualMouseX = rect.left + rect.width / 2;
+        virtualMouseY = rect.top + rect.height / 2;
+      }
+      if (type === 'pointermove') {
+        virtualMouseX += dx || 0;
+        virtualMouseY += dy || 0;
+      }
+      var Ctor = window.PointerEvent || window.MouseEvent;
+      var init = {
+        bubbles: true, cancelable: true, composed: true,
+        clientX: virtualMouseX, clientY: virtualMouseY,
+        screenX: virtualMouseX, screenY: virtualMouseY,
+        button: type === 'pointermove' ? -1 : button,
+        buttons: buttons,
+        pointerId: 1, isPrimary: true
+      };
+      var ev = null;
+      try {
+        ev = new Ctor(type, init);
+      } catch (e) {
+        try {
+          ev = document.createEvent('MouseEvents');
+          ev.initMouseEvent(type, true, true, window, 0, 0, 0,
+            virtualMouseX, virtualMouseY, false, false, false, false, button, null);
+        } catch (e2) {
+          ev = null;
+        }
+      }
+      if (!ev) return;
+      try {
+        if (ev.pointerType !== 'mouse')
+          Object.defineProperty(ev, 'pointerType', { value: 'mouse' });
+        if (ev.pointerId !== 1)
+          Object.defineProperty(ev, 'pointerId', { value: 1 });
+        if (ev.movementX !== (dx || 0))
+          Object.defineProperty(ev, 'movementX', { value: dx || 0 });
+        if (ev.movementY !== (dy || 0))
+          Object.defineProperty(ev, 'movementY', { value: dy || 0 });
+        if (ev.button !== init.button)
+          Object.defineProperty(ev, 'button', { value: init.button });
+      } catch (e3) {}
+      canvas.dispatchEvent(ev);
+    }
+
+    function bindHoldKey(el, code) {
+      if (!el) return;
+      var activePointer = null;
+      var downAt = 0;
+      var releaseTimer = null;
+      function press(ev) {
+        if (activePointer !== null) return;
+        activePointer = ev.pointerId;
+        downAt = Date.now();
+        el.classList.add('active');
+        if (releaseTimer) {
+          clearTimeout(releaseTimer);
+          releaseTimer = null;
+        }
+        setKey(code, true);
+        try { el.setPointerCapture(ev.pointerId); } catch (e) {}
+      }
+      function release(ev) {
+        if (activePointer === null) return;
+        if (ev && ev.pointerId !== undefined && ev.pointerId !== activePointer) return;
+        var pid = activePointer;
+        activePointer = null;
+        el.classList.remove('active');
+        var wait = Math.max(0, 70 - (Date.now() - downAt));
+        releaseTimer = setTimeout(function() {
+          releaseTimer = null;
+          setKey(code, false);
+        }, wait);
+        try {
+          if (el.hasPointerCapture && el.hasPointerCapture(pid))
+            el.releasePointerCapture(pid);
+        } catch (e) {}
+      }
+      el.addEventListener('pointerdown', function(ev) {
+        ev.preventDefault(); ev.stopPropagation(); press(ev);
+      });
+      el.addEventListener('pointerup', function(ev) {
+        ev.preventDefault(); ev.stopPropagation(); release(ev);
+      });
+      el.addEventListener('pointercancel', function(ev) {
+        ev.preventDefault(); ev.stopPropagation(); release(ev);
+      });
+      el.addEventListener('lostpointercapture', function(ev) { release(ev); });
+      el.addEventListener('contextmenu', function(ev) { ev.preventDefault(); });
+    }
+
+    function bindTapKey(el, code) {
+      if (!el) return;
+      el.addEventListener('pointerdown', function(ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        el.classList.add('active');
+        setKey(code, true);
+        try { el.setPointerCapture(ev.pointerId); } catch (e) {}
+        setTimeout(function() {
+          setKey(code, false);
+          el.classList.remove('active');
+        }, 90);
+      });
+      el.addEventListener('pointerup', function(ev) {
+        ev.preventDefault(); ev.stopPropagation();
+      });
+      el.addEventListener('pointercancel', function(ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        el.classList.remove('active');
+      });
+      el.addEventListener('contextmenu', function(ev) { ev.preventDefault(); });
+    }
+
+    function bindMouseButton(el, button) {
+      if (!el) return;
+      var activePointer = null;
+      var mask = button === 0 ? 1 : (button === 2 ? 2 : 4);
+      function press(ev) {
+        if (activePointer !== null) return;
+        activePointer = ev.pointerId;
+        el.classList.add('active');
+        dispatchMousePointer('pointerdown', button, mask, 0, 0);
+        try { el.setPointerCapture(ev.pointerId); } catch (e) {}
+      }
+      function release(ev) {
+        if (activePointer === null) return;
+        if (ev && ev.pointerId !== undefined && ev.pointerId !== activePointer) return;
+        activePointer = null;
+        el.classList.remove('active');
+        dispatchMousePointer('pointerup', button, 0, 0, 0);
+      }
+      el.addEventListener('pointerdown', function(ev) {
+        ev.preventDefault(); ev.stopPropagation(); press(ev);
+      });
+      el.addEventListener('pointerup', function(ev) {
+        ev.preventDefault(); ev.stopPropagation(); release(ev);
+      });
+      el.addEventListener('pointercancel', function(ev) {
+        ev.preventDefault(); ev.stopPropagation(); release(ev);
+      });
+      el.addEventListener('lostpointercapture', function(ev) { release(ev); });
+      el.addEventListener('contextmenu', function(ev) { ev.preventDefault(); });
+    }
+
+    bindHoldKey(document.getElementById('tc-up'), 'KeyW');
+    bindHoldKey(document.getElementById('tc-left'), 'KeyA');
+    bindHoldKey(document.getElementById('tc-down'), 'KeyS');
+    bindHoldKey(document.getElementById('tc-right'), 'KeyD');
+    bindHoldKey(document.getElementById('tc-jump'), 'Space');
+    bindHoldKey(document.getElementById('tc-sneak'), 'ShiftLeft');
+    bindTapKey(document.getElementById('tc-inv'), 'KeyI');
+    bindTapKey(document.getElementById('tc-pause'), 'Escape');
+    bindMouseButton(document.getElementById('tc-dig'), 0);
+    bindMouseButton(document.getElementById('tc-place'), 2);
+
+    // Camera look: one-finger drag on the open canvas area becomes synthetic
+    // mouse pointer motion (SDL3's Emscripten backend consumes pointer events).
+    canvas.addEventListener('pointerdown', function(ev) {
+      if (ev.pointerType !== 'touch' || !enabled || lookPointerId !== null) return;
+      lookPointerId = ev.pointerId;
+      lookLastX = ev.clientX;
+      lookLastY = ev.clientY;
+      var rect = canvasRect();
+      if (virtualMouseX === null) {
+        virtualMouseX = rect.left + rect.width / 2;
+        virtualMouseY = rect.top + rect.height / 2;
+      }
+      try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+      ev.preventDefault();
+    }, { passive: false });
+
+    window.addEventListener('pointermove', function(ev) {
+      if (ev.pointerId !== lookPointerId) return;
+      var dx = ev.clientX - lookLastX;
+      var dy = ev.clientY - lookLastY;
+      lookLastX = ev.clientX;
+      lookLastY = ev.clientY;
+      if (!dx && !dy) return;
+      dispatchMousePointer('pointermove', -1, 0, dx, dy);
+      ev.preventDefault();
+    }, { passive: false });
+
+    function endLook(ev) {
+      if (ev.pointerId !== lookPointerId) return;
+      lookPointerId = null;
+    }
+    window.addEventListener('pointerup', endLook);
+    window.addEventListener('pointercancel', endLook);
+
+    var stage = document.getElementById('stage') || canvas;
+    stage.addEventListener('touchmove', function(ev) {
+      if (ev.target && ev.target.closest && ev.target.closest('#debug-log')) return;
+      ev.preventDefault();
+    }, { passive: false });
+    document.addEventListener('gesturestart', function(ev) { ev.preventDefault(); }, { passive: false });
+
+    function updateUI(persist) {
+      document.body.classList.toggle('mc-touch-on', enabled);
+      if (touchSwitch) touchSwitch.setAttribute('aria-checked', enabled ? 'true' : 'false');
+      if (persist) {
+        try { localStorage.setItem(STORAGE_KEY, enabled ? 'on' : 'off'); } catch (e) {}
+      }
+      if (!enabled) {
+        releaseAllKeys();
+        lookPointerId = null;
+      }
+    }
+
+    function setEnabled(value, persist) {
+      enabled = !!value;
+      updateUI(persist);
+      mcDebugAppend('info', 'Touch controls: ' + (enabled ? 'on' : 'off') +
+        (persist ? ' (saved)' : ''));
+    }
+
+    if (touchSwitch) {
+      touchSwitch.addEventListener('click', function(ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        setEnabled(!enabled, true);
+      });
+    }
+    if (settingsToggle && settingsPanel) {
+      settingsToggle.addEventListener('click', function(ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        var open = settingsPanel.classList.contains('hidden');
+        settingsPanel.classList.toggle('hidden', !open);
+        settingsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      document.addEventListener('pointerdown', function(ev) {
+        if (settingsPanel.classList.contains('hidden')) return;
+        if (settingsPanel.contains(ev.target) || settingsToggle.contains(ev.target)) return;
+        settingsPanel.classList.add('hidden');
+        settingsToggle.setAttribute('aria-expanded', 'false');
+      }, { capture: true });
+    }
+
+    window.addEventListener('blur', function() {
+      releaseAllKeys();
+      lookPointerId = null;
+    });
+    window.addEventListener('pagehide', function() {
+      releaseAllKeys();
+      lookPointerId = null;
+    });
+
+    updateUI(false);
+    mcDebugAppend('info', 'Touch controls: ' + (enabled ? 'on' : 'off') +
+      (detectedTouch ? ' (touch device)' : ' (desktop)'));
+
+    window.MultiCraftTouch = {
+      storageKey: STORAGE_KEY,
+      isTouchDevice: detectTouchDevice,
+      isEnabled: function() { return enabled; },
+      setEnabled: function(value, persist) { setEnabled(value, persist !== false); },
+      toggle: function() { setEnabled(!enabled, true); }
+    };
   })();
 </script>
 {{{ SCRIPT }}}

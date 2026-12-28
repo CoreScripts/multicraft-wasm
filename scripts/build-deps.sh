@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Builds the WebAssembly dependencies for a single-threaded MultiCraft build:
-# zlib, libjpeg-turbo, zstd, sqlite3, freetype, and MoNTE48/Irrlicht (SDL branch).
+# zlib, libjpeg-turbo, zstd, sqlite3, freetype, libogg/libvorbis, and
+# MoNTE48/Irrlicht (SDL branch).
 # Requires emsdk to be active in PATH (source emsdk_env.sh first).
 # Usage: scripts/build-deps.sh
 
@@ -156,6 +157,41 @@ emcmake cmake -S "$BUILD_DIR/harfbuzz-$HARFBUZZ_VERSION" -B "$BUILD_DIR/build-ha
 	-DFREETYPE_LIBRARY="$DEPS_PREFIX/lib/libfreetype.a"
 cmake --build "$BUILD_DIR/build-harfbuzz" -j"$JOBS"
 cmake --install "$BUILD_DIR/build-harfbuzz"
+
+echo "==> Building libogg $LIBOGG_VERSION for wasm32"
+OGG_TAR="$DOWNLOAD_DIR/ogg-$LIBOGG_VERSION.tar.gz"
+fetch_tarball "https://github.com/xiph/ogg/archive/refs/tags/v$LIBOGG_VERSION.tar.gz" "$OGG_TAR"
+rm -rf "$BUILD_DIR/ogg-$LIBOGG_VERSION"
+tar -xzf "$OGG_TAR" -C "$BUILD_DIR"
+emcmake cmake -S "$BUILD_DIR/ogg-$LIBOGG_VERSION" -B "$BUILD_DIR/build-libogg" \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_INSTALL_PREFIX="$DEPS_PREFIX" \
+	-DBUILD_SHARED_LIBS=OFF \
+	-DBUILD_TESTING=OFF \
+	-DINSTALL_DOCS=OFF \
+	-DINSTALL_PKG_CONFIG_MODULE=OFF \
+	-DINSTALL_CMAKE_PACKAGE_MODULE=OFF \
+	-DCMAKE_C_FLAGS="$WASM_EXC" \
+	-DCMAKE_CXX_FLAGS="$WASM_EXC"
+cmake --build "$BUILD_DIR/build-libogg" -j"$JOBS"
+cmake --install "$BUILD_DIR/build-libogg"
+
+echo "==> Building libvorbis $LIBVORBIS_VERSION for wasm32"
+VORBIS_TAR="$DOWNLOAD_DIR/vorbis-$LIBVORBIS_VERSION.tar.gz"
+fetch_tarball "https://github.com/xiph/vorbis/archive/refs/tags/v$LIBVORBIS_VERSION.tar.gz" "$VORBIS_TAR"
+rm -rf "$BUILD_DIR/vorbis-$LIBVORBIS_VERSION"
+tar -xzf "$VORBIS_TAR" -C "$BUILD_DIR"
+emcmake cmake -S "$BUILD_DIR/vorbis-$LIBVORBIS_VERSION" -B "$BUILD_DIR/build-libvorbis" \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_INSTALL_PREFIX="$DEPS_PREFIX" \
+	-DBUILD_SHARED_LIBS=OFF \
+	-DINSTALL_CMAKE_PACKAGE_MODULE=OFF \
+	-DCMAKE_C_FLAGS="$WASM_EXC" \
+	-DCMAKE_CXX_FLAGS="$WASM_EXC" \
+	-DOGG_INCLUDE_DIR="$DEPS_PREFIX/include" \
+	-DOGG_LIBRARY="$DEPS_PREFIX/lib/libogg.a"
+cmake --build "$BUILD_DIR/build-libvorbis" -j"$JOBS"
+cmake --install "$BUILD_DIR/build-libvorbis"
 
 echo "==> Fetching MoNTE48/Irrlicht $IRRLICHT_COMMIT (branch $IRRLICHT_BRANCH)"
 if [ ! -d "$IRRLICHT_DIR/.git" ]; then

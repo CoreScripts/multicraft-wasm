@@ -29,7 +29,9 @@ EM_CXX_FLAGS="$EM_FLAGS_COMMON -include cmath"
 
 # Emscripten link-time flags requested for this milestone, plus the shell,
 # preloaded assets and runtime options required by the single-threaded main loop.
-EM_LINK_FLAGS="$EM_FLAGS_COMMON -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 -sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=1048576 -lGL --shell-file=$ROOT/web/shell.html --preload-file=$ASSETS@/game"
+# Emscripten's OpenAL 1.1 implementation is backed by Web Audio and linked with
+# -lopenal; libogg/libvorbis come from the wasm32 dependency prefix.
+EM_LINK_FLAGS="$EM_FLAGS_COMMON -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 -sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=1048576 -lGL -lopenal --shell-file=$ROOT/web/shell.html --preload-file=$ASSETS@/game"
 
 mkdir -p "$BUILD" "$DIST"
 
@@ -49,7 +51,7 @@ emcmake cmake -S "$SRC" -B "$BUILD" -G "Unix Makefiles" \
 	-DENABLE_SYSTEM_GMP=OFF \
 	-DENABLE_SYSTEM_JSONCPP=OFF \
 	-DENABLE_CURL=OFF \
-	-DENABLE_SOUND=OFF \
+	-DENABLE_SOUND="${ENABLE_SOUND:-ON}" \
 	-DENABLE_GETTEXT=OFF \
 	-DENABLE_OPENSSL=OFF \
 	-DENABLE_CURSES=OFF \
@@ -81,6 +83,13 @@ emcmake cmake -S "$SRC" -B "$BUILD" -G "Unix Makefiles" \
 	-DFREETYPE_INCLUDE_DIRS="$PREFIX/include/freetype2" \
 	-DHARFBUZZ_INCLUDE_DIR="$PREFIX/include" \
 	-DHARFBUZZ_LIBRARY="$PREFIX/lib/libharfbuzz.a" \
+	-DOPENAL_INCLUDE_DIR="$PREFIX/include" \
+	-DOPENAL_LIBRARY="" \
+	-DOGG_INCLUDE_DIR="$PREFIX/include" \
+	-DVORBIS_INCLUDE_DIR="$PREFIX/include" \
+	-DOGG_LIBRARY="$PREFIX/lib/libogg.a" \
+	-DVORBIS_LIBRARY="$PREFIX/lib/libvorbis.a" \
+	-DVORBISFILE_LIBRARY="$PREFIX/lib/libvorbisfile.a" \
 	-DWASM_EXTRA_LIBS="$PREFIX/lib/libjpeg.a;$PREFIX/lib/libfreetype.a"
 
 if ! cmake --build "$BUILD" -j"$JOBS" 2>&1 | tee "$BUILD/build.log"; then
@@ -108,3 +117,8 @@ find "$OUT_DIR" -maxdepth 1 -name '*.data' -exec cp -a {} "$DIST/" \;
 
 echo "==> WASM build ready in $DIST"
 ls -lh "$DIST"
+for f in multicraft.wasm multicraft.data; do
+	if [ -f "$DIST/$f" ]; then
+		echo "==> $f: $(du -h "$DIST/$f" | cut -f1) ($(wc -c < "$DIST/$f" | tr -d ' ') bytes)"
+	fi
+done

@@ -236,6 +236,63 @@ endif()""",
 
     t = replace(
         t,
+        """if(BUILD_CLIENT AND ENABLE_SOUND)
+	# Sound libraries
+	find_package(OpenAL)
+	find_package(Vorbis)
+	if(NOT OPENAL_FOUND)
+		message(STATUS "Sound enabled, but OpenAL not found!")
+		mark_as_advanced(CLEAR OPENAL_LIBRARY OPENAL_INCLUDE_DIR)
+	endif()
+	if(NOT VORBIS_FOUND)
+		message(STATUS "Sound enabled, but Vorbis libraries not found!")
+		mark_as_advanced(CLEAR OGG_INCLUDE_DIR VORBIS_INCLUDE_DIR OGG_LIBRARY VORBIS_LIBRARY VORBISFILE_LIBRARY)
+	endif()
+	if(OPENAL_FOUND AND VORBIS_FOUND)
+		set(USE_SOUND TRUE)
+		message(STATUS "Sound enabled.")
+	else()
+		message(FATAL_ERROR "Sound enabled, but cannot be used.\\n"
+			"To continue, either fill in the required paths or disable sound. (-DENABLE_SOUND=0)")
+	endif()
+endif()""",
+        """if(BUILD_CLIENT AND ENABLE_SOUND)
+	if(EMSCRIPTEN)
+		# Emscripten ships an OpenAL 1.1 implementation on Web Audio (linked
+		# with -lopenal); libogg/libvorbis are cross-compiled into the WASM
+		# dependency prefix with matching -fwasm-exceptions flags.
+		set(OPENAL_FOUND TRUE)
+		set(OPENAL_INCLUDE_DIR "${OGG_INCLUDE_DIR}")
+		set(OPENAL_LIBRARY "")
+		set(VORBIS_FOUND TRUE)
+		set(VORBIS_LIBRARIES "${VORBISFILE_LIBRARY}" "${VORBIS_LIBRARY}" "${OGG_LIBRARY}")
+		set(USE_SOUND TRUE)
+		message(STATUS "Sound enabled (Emscripten OpenAL + Vorbis).")
+	else()
+		# Sound libraries
+		find_package(OpenAL)
+		find_package(Vorbis)
+		if(NOT OPENAL_FOUND)
+			message(STATUS "Sound enabled, but OpenAL not found!")
+			mark_as_advanced(CLEAR OPENAL_LIBRARY OPENAL_INCLUDE_DIR)
+		endif()
+		if(NOT VORBIS_FOUND)
+			message(STATUS "Sound enabled, but Vorbis libraries not found!")
+			mark_as_advanced(CLEAR OGG_INCLUDE_DIR VORBIS_INCLUDE_DIR OGG_LIBRARY VORBIS_LIBRARY VORBISFILE_LIBRARY)
+		endif()
+		if(OPENAL_FOUND AND VORBIS_FOUND)
+			set(USE_SOUND TRUE)
+			message(STATUS "Sound enabled.")
+		else()
+			message(FATAL_ERROR "Sound enabled, but cannot be used.\\n"
+				"To continue, either fill in the required paths or disable sound. (-DENABLE_SOUND=0)")
+		endif()
+	endif()
+endif()""",
+    )
+
+    t = replace(
+        t,
         """	add_executable(${PROJECT_NAME} ${client_SRCS} ${extra_windows_SRCS})
 	add_dependencies(${PROJECT_NAME} GenerateVersion)""",
         """	add_executable(${PROJECT_NAME} ${client_SRCS} ${extra_windows_SRCS})
@@ -504,12 +561,13 @@ int main(int argc, char *argv[])
 	g_settings->set("video_driver", "ogles2");
 	g_settings->set("fullscreen", "false");
 	g_settings->set("enable_console", "false");
-	g_settings->set("enable_sound", "false");
+	g_settings->set("enable_sound", "true");
 	{
 		std::set<std::string> gameids = getAvailableGameIds();
 		std::string chosen;
 		for (const std::string &id : gameids) {
-			if (id == "minetest") { chosen = id; break; }
+			if (id == "voxelibre") { chosen = id; break; }
+			if (chosen.empty() && id == "minetest") chosen = id;
 			if (chosen.empty() && id == "devtest") chosen = id;
 		}
 		if (!chosen.empty())

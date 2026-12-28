@@ -54,9 +54,20 @@ jobs:
         run: bash scripts/stage-assets.sh src/multicraft deps/irrlicht web-assets
 
       - name: Configure and build MultiCraft WASM
+        env:
+          ENABLE_SOUND: "ON"
         run: |
           source "$HOME/emsdk/emsdk_env.sh"
           bash scripts/build-multicraft.sh
+
+      - name: Report bundle sizes
+        if: always()
+        run: |
+          for f in dist/multicraft.wasm dist/multicraft.data; do
+            if [ -f "$f" ]; then
+              echo "$f: $(du -h "$f" | cut -f1) ($(wc -c < "$f" | tr -d ' ') bytes)"
+            fi
+          done
 
       - name: List build outputs
         if: always()
@@ -84,7 +95,7 @@ jobs:
   smoke-test:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -112,6 +123,7 @@ jobs:
           path: |
             smoke-test.log
             smoke-test.png
+            smoke-test-touch.png
           if-no-files-found: ignore
           retention-days: 14
 

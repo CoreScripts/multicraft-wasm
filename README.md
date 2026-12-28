@@ -17,6 +17,10 @@ so it can be hosted on GitHub Pages or any static host.
 | zstd | facebook/zstd | `1.5.6` |
 | SQLite amalgamation | sqlite.org | `3.46.1` (`3460100`) |
 | FreeType | freetype | `2.13.3` |
+| HarfBuzz | harfbuzz | `10.1.0` |
+| libogg | xiph/ogg | `1.3.6` (wasm32, `-fwasm-exceptions`) |
+| libvorbis | xiph/vorbis | `1.3.7` (wasm32, `-fwasm-exceptions`) |
+| VoxeLibre subgame | `VoxeLibre/VoxeLibre` | staged with a shallow clone by `scripts/stage-assets.sh` |
 
 The renderer is pinned to `MoNTE48/Irrlicht` (not `minetest/irrlicht`), checked
 out at `deps/irrlicht`, with headers at `deps/irrlicht/include` and the
@@ -30,20 +34,26 @@ Emscripten static library copied to `deps/irrlicht/lib/Linux/libIrrlicht.a`.
   Actions artifact.
 - `scripts/versions.env` — pinned commits and source versions.
 - `scripts/build-deps.sh` — builds zlib, libjpeg-turbo, zstd, SQLite,
-  FreeType and `libIrrlicht.a` for wasm32.
+  FreeType, HarfBuzz, libogg/libvorbis and `libIrrlicht.a` for wasm32.
 - `scripts/fetch-multicraft.sh` — checks out the pinned MultiCraft commit into
   `src/multicraft`.
 - `scripts/apply-multicraft-patches.py` — applies the anchored minimal patches
   (single-threaded loop, server/mesh/emerge stepping, WebGL2/OGLES2 selection,
-  no X11, Emscripten paths, IDBFS save tree).
-- `scripts/stage-assets.sh` — builds `web-assets/` for `--preload-file
-  web-assets@/game`.
+  no X11, Emscripten paths, IDBFS save tree, Emscripten OpenAL/Vorbis wiring).
+- `scripts/stage-assets.sh` — clones VoxeLibre into `web-assets/games/voxelibre`
+  as the default subgame, removes development/documentation/test files, strips
+  background music/jukebox tracks while keeping core SFX, and builds
+  `web-assets/` for `--preload-file web-assets@/game`.
 - `scripts/build-multicraft.sh` — configures and links the `.html`/`.js`/
-  `.wasm`/`.data` bundle into `dist/`.
+  `.wasm`/`.data` bundle into `dist/`, including `-lopenal` and the
+  wasm32 libogg/libvorbis libraries.
 - `web/shell.html` — dark browser shell mounting IDBFS at `/save` and syncing
   it on load, on world saves, periodically, and on `visibilitychange`/
-  `pagehide`. Append `?trace=1` to the page URL to log startup and frame
-  milestones into the on-screen Debug panel.
+  `pagehide`. It also resumes suspended Web Audio contexts on the first touch/
+  click/key gesture (iPad Safari audio unlock), provides auto-detected mobile
+  touch controls with a settings switch saved in `localStorage`, and keeps the
+  toggleable on-screen Debug panel. Append `?trace=1` to the page URL to log
+  startup and frame milestones into the Debug panel.
 
 ## Build configuration
 
@@ -52,7 +62,7 @@ CMake options:
 ```text
 BUILD_CLIENT=ON BUILD_SERVER=OFF BUILD_UNITTESTS=OFF
 ENABLE_LUAJIT=OFF ENABLE_SYSTEM_GMP=OFF ENABLE_SYSTEM_JSONCPP=OFF
-ENABLE_CURL=OFF ENABLE_SOUND=OFF ENABLE_GETTEXT=OFF ENABLE_OPENSSL=OFF
+ENABLE_CURL=OFF ENABLE_SOUND=ON ENABLE_GETTEXT=OFF ENABLE_OPENSSL=OFF
 ENABLE_CURSES=OFF ENABLE_POSTGRESQL=OFF ENABLE_REDIS=OFF
 ENABLE_SPATIAL=OFF ENABLE_PROMETHEUS=OFF ENABLE_LEVELDB=OFF
 ENABLE_SQLITE=ON ENABLE_UPDATE_CHECKER=OFF USE_SDL=ON ENABLE_GLES=ON
@@ -69,17 +79,21 @@ Emscripten flags:
 ```
 
 Additional link-only flags required by the single-threaded main loop, GLES3
-client-side arrays and static shell: `-sFULL_ES3=1 -sNO_EXIT_RUNTIME=1
--sINITIAL_MEMORY=268435456 -sSTACK_SIZE=1048576 -lGL
---shell-file=web/shell.html --preload-file=web-assets@/game`. No `-pthread`,
+client-side arrays, sound and static shell: `-sFULL_ES3=1
+-sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=1048576 -lGL
+-lopenal --shell-file=web/shell.html --preload-file=web-assets@/game`.
+OpenAL comes from Emscripten's built-in Web Audio implementation; libogg and
+libvorbis are built as wasm32 static libraries with `-fwasm-exceptions` so
+their exception mode matches `libIrrlicht.a` and the engine. No `-pthread`,
 `-sPROXY_TO_PTHREAD`, `-sPTHREAD_POOL_SIZE`, `-sJSPI`, or `-sWASMFS=1` are
-used.
+used, and no COOP/COEP headers are required.
 
 ## Runtime layout
 
 - Read-only preloaded MEMFS: `path_share = /game` containing `builtin`,
-  `games/devtest` (or `games/minetest_game` when present), `textures/base/pack`,
-  `fonts`, `client/shaders`, and `client/shaders/Irrlicht/Common/CDriverCommon.*`.
+  `games/voxelibre` (default singleplayer subgame with `game.conf` and `mods/`),
+  `textures/base/pack`, `fonts`, `client/shaders`, and
+  `client/shaders/Irrlicht/Common/CDriverCommon.*`.
 - Writable IDBFS at `/save`:
   - `path_user = /save/.multicraft`
   - `path_cache = /save/.multicraft/cache`
@@ -89,6 +103,22 @@ used.
   bootstrap waits for that callback before creating any files. `syncfs(false)`
   is called after world saves, every 15 seconds, on `visibilitychange`/
   `pagehide`, and when the game shuts down.
+
+## Touch controls and sound
+
+- Touch controls are shown automatically on touch devices (`pointer: coarse`
+  or `maxTouchPoints > 0`) and hidden by default on desktop. The gear button
+  in the top bar opens Settings with a **Touch Controls** switch persisted in
+  `localStorage` under `multicraft.touchControls` (`on` / `off`).
+- Bottom-left D-pad emits `W`/`A`/`S`/`D` key events; bottom-right buttons emit
+  Jump (`Space`), Sneak (`Shift`), Dig (left mouse), Place/Use (right mouse),
+  Inventory (`I`) and Pause (`Esc`). Dragging a finger on the open canvas area
+  rotates the camera via synthetic pointer mouse motion; `touch-action: none`
+  and overscroll suppression stop Safari from scrolling or pull-to-refresh.
+- Emscripten's OpenAL backend uses Web Audio. `web/shell.html` wraps
+  `AudioContext` creation and resumes all suspended contexts on the first
+  `pointerdown`/`touchstart`/`mousedown`/`click`/`keydown` gesture so iPad
+  Safari allows sound to play.
 
 ## Building and running
 
@@ -121,7 +151,7 @@ https://corescripts.github.io/multicraft-wasm/
 ## Verification checklist (singleplayer save survives reload)
 
 1. Open the deployed/static `multicraft.html` in a browser and wait for the
-   `devtest` world to load.
+   `voxelibre` world to load.
 2. Break/place a block or move in the world, then open the pause menu and
    wait for a save interval, or stay in the world for at least 15 seconds and
    return to the page after a `visibilitychange`.

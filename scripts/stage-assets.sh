@@ -49,12 +49,12 @@ VOXELIBRE_DIR="$OUT/games/voxelibre"
 git clone --depth 1 "$VOXELIBRE_REPO" "$VOXELIBRE_DIR"
 rm -rf "$VOXELIBRE_DIR/.git"
 
-# Keep game.conf and mods/ intact; drop development, documentation and test
-# folders/files that the engine never reads at runtime.
-find "$VOXELIBRE_DIR" -type d \( -name .git -o -name .forgejo -o -name .gitea \
-	-o -name tests -o -name test -o -name docs -o -name doc \) \
-	-prune -exec rm -rf {} +
-rm -rf "$VOXELIBRE_DIR/tools" "$VOXELIBRE_DIR/releasenotes" "$VOXELIBRE_DIR/README_locale"
+# Keep game.conf and mods/ intact (including the doc mod under mods/HELP/doc);
+# drop root-level development, documentation and test folders/files.
+rm -rf "$VOXELIBRE_DIR/.git" "$VOXELIBRE_DIR/.forgejo" "$VOXELIBRE_DIR/.gitea" \
+	"$VOXELIBRE_DIR/tools" "$VOXELIBRE_DIR/releasenotes" \
+	"$VOXELIBRE_DIR/README_locale" "$VOXELIBRE_DIR/docs" \
+	"$VOXELIBRE_DIR/doc" "$VOXELIBRE_DIR/tests" "$VOXELIBRE_DIR/test"
 rm -f "$VOXELIBRE_DIR/.editorconfig" "$VOXELIBRE_DIR/.gitignore" \
 	"$VOXELIBRE_DIR/.luacheckrc" "$VOXELIBRE_DIR/.luarc.json" \
 	"$VOXELIBRE_DIR/.mailmap" "$VOXELIBRE_DIR/screenshot.png"

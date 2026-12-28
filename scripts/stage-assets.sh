@@ -77,7 +77,12 @@ find "$VOXELIBRE_DIR" -type f \( \
 	-path '*/menu/theme.ogg' \) -delete
 AFTER_MUSIC_KB="$(du -sk "$VOXELIBRE_DIR" | cut -f1)"
 REMOVED_MUSIC_KB=$((BEFORE_MUSIC_KB - AFTER_MUSIC_KB))
-echo "==> Stripped background music: $((REMOVED_MUSIC_KB / 1024)) MB (VoxeLibre now $(size_h "$VOXELIBRE_DIR"))"
+
+# Trim other non-runtime bulk so the preloaded data file loads faster on mobile:
+# Blender source models and non-English translation catalogs (game text defaults
+# to English when a .tr file is absent).
+find "$VOXELIBRE_DIR" -type f \( -name '*.blend' -o -name '*.tr' \) -delete
+echo "==> Stripped background music and optional assets: $((REMOVED_MUSIC_KB / 1024)) MB music (VoxeLibre now $(size_h "$VOXELIBRE_DIR"))"
 
 if [ ! -f "$VOXELIBRE_DIR/game.conf" ] || [ ! -d "$VOXELIBRE_DIR/mods" ]; then
 	echo "VoxeLibre staging is incomplete (missing game.conf or mods/)" >&2

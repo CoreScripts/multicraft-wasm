@@ -761,7 +761,28 @@ void wasm_trace(const char *msg);
 			errorstream << error_message << std::endl;
 			return false;
 		}""",
-        """		if (!fs::PathExists(worldspec.path)) {
+        """#ifdef __EMSCRIPTEN__
+		// Browser upgrade: worlds saved by the old devtest build cannot be
+		// loaded because only VoxeLibre is staged now. Keep a copy of the old
+		// world and let the staged default game create a fresh one.
+		if (fs::PathExists(worldspec.path)) {
+			SubgameSpec current = findWorldSubgame(worldspec.path);
+			if (!current.isValid()) {
+				SubgameSpec fallback = findSubgame(g_settings->get("default_game"));
+				if (fallback.isValid()) {
+					const std::string legacy = worldspec.path + "-legacy";
+					if (!fs::PathExists(legacy))
+						fs::CopyDir(worldspec.path, legacy);
+					fs::RecursiveDelete(worldspec.path);
+					start_data.game_spec = fallback;
+					worldspec.gameid = fallback.id;
+					infostream << "Reset legacy browser world for game ["
+						<< fallback.id << "]" << std::endl;
+				}
+			}
+		}
+#endif
+		if (!fs::PathExists(worldspec.path)) {
 #ifdef __EMSCRIPTEN__
 			// First browser run: create the default world in IDBFS before
 			// continuing (loadGameConfAndInitWorld writes world.mt/map_meta.txt).

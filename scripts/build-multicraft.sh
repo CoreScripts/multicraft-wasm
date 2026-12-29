@@ -31,7 +31,7 @@ EM_CXX_FLAGS="$EM_FLAGS_COMMON -include cmath"
 # preloaded assets and runtime options required by the single-threaded main loop.
 # Emscripten's OpenAL 1.1 implementation is backed by Web Audio and linked with
 # -lopenal; libogg/libvorbis come from the wasm32 dependency prefix.
-EM_LINK_FLAGS="$EM_FLAGS_COMMON -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 -sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=1048576 -lGL -lopenal --shell-file=$ROOT/web/shell.html --preload-file=$ASSETS@/game"
+EM_LINK_FLAGS="$EM_FLAGS_COMMON -sFULL_ES3=1 -lidbfs.js -sFORCE_FILESYSTEM=1 -sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 -lGL -lopenal --shell-file=$ROOT/web/shell.html --preload-file=$ASSETS@/game"
 
 mkdir -p "$BUILD" "$DIST"
 

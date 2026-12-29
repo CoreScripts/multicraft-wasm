@@ -639,17 +639,22 @@ static int g_wasm_argc = 0;
 static char **g_wasm_argv = nullptr;
 static bool g_wasm_started = false;
 
+bool wasm_client_frame_step();
+
 static void multicraft_wasm_bootstrap_frame(void *arg)
 {
-	if (g_wasm_started)
+	if (!g_wasm_started) {
+		if (!EM_ASM_INT({ return Module.__multicraft_idbfs_ready ? 1 : 0; }))
+			return;
+		g_wasm_started = true;
+		wasm_trace("bootstrap: multicraft_real_main begin");
+		int ret = multicraft_real_main(g_wasm_argc, g_wasm_argv);
+		wasm_trace("bootstrap: multicraft_real_main returned");
+		if (ret != 0)
+			emscripten_cancel_main_loop();
 		return;
-	if (!EM_ASM_INT({ return Module.__multicraft_idbfs_ready ? 1 : 0; }))
-		return;
-	g_wasm_started = true;
-	wasm_trace("bootstrap: multicraft_real_main begin");
-	int ret = multicraft_real_main(g_wasm_argc, g_wasm_argv);
-	wasm_trace("bootstrap: multicraft_real_main returned");
-	if (ret != 0)
+	}
+	if (!wasm_client_frame_step())
 		emscripten_cancel_main_loop();
 }
 
@@ -833,9 +838,15 @@ struct WasmClientRunState {
 	int stage = 0;
 };
 
-static void multicraft_wasm_frame(void *arg)
+static WasmClientRunState *g_wasm_client_state = nullptr;
+
+} // namespace
+
+bool wasm_client_frame_step()
 {
-	WasmClientRunState *st = static_cast<WasmClientRunState *>(arg);
+	WasmClientRunState *st = g_wasm_client_state;
+	if (!st || st->stage == 2)
+		return false;
 	static int wasm_frame_count = 0;
 	if (st->stage == 0) {
 		wasm_trace("wasm frame: stage 0 startup begin");
@@ -854,8 +865,7 @@ static void multicraft_wasm_frame(void *arg)
 				if (window.MultiCraftShowError)
 					window.MultiCraftShowError(UTF8ToString($0));
 			}, msg.c_str());
-			emscripten_cancel_main_loop();
-			return;
+			return false;
 		}
 		st->stage = 1;
 		wasm_trace("wasm frame: stage 0 startup succeeded");
@@ -863,7 +873,7 @@ static void multicraft_wasm_frame(void *arg)
 			if (window.MultiCraftHideStatus)
 				window.MultiCraftHideStatus();
 		});
-		return;
+		return true;
 	}
 	if (st->stage == 1) {
 		wasm_frame_count++;
@@ -883,15 +893,14 @@ static void multicraft_wasm_frame(void *arg)
 				if (window.MultiCraftShowError)
 					window.MultiCraftShowError('The game has ended. Reload the page to play again.');
 			});
-			emscripten_cancel_main_loop();
+			return false;
 		} else if (trace_frame) {
 			std::string msg = "wasm frame " + std::to_string(wasm_frame_count) + " end";
 			wasm_trace(msg.c_str());
 		}
 	}
+	return st->stage != 2;
 }
-
-} // namespace
 
 bool ClientLauncher::wasm_run(GameStartData &start_data, const Settings &cmd_args,
 		std::string &error_message, bool &reconnect_requested,
@@ -906,9 +915,7 @@ bool ClientLauncher::wasm_run(GameStartData &start_data, const Settings &cmd_arg
 	st->chat_backend = &chat_backend;
 	st->input = input;
 	st->rendering_engine = m_rendering_engine;
-
-	// fps=0 uses requestAnimationFrame; simulate_infinite_loop=false returns to main().
-	emscripten_set_main_loop_arg(multicraft_wasm_frame, st, 0, false);
+	g_wasm_client_state = st;
 	return true;
 }
 #endif
@@ -2955,6 +2962,32 @@ def patch_guiengine(t: str) -> str:
     return t
 
 
+def patch_sound_openal_cpp(t: str) -> str:
+    t = replace(
+        t,
+        """size_t buffer_sound_read_func(void *ptr, size_t size, size_t nmemb, void *datasource)
+{
+	BufferSource *s = (BufferSource *)datasource;
+	size_t copied_size = MYMIN(s->len - s->cur_offset, size);
+	memcpy(ptr, s->buf + s->cur_offset, copied_size);
+	s->cur_offset += copied_size;
+	return copied_size;
+}""",
+        """size_t buffer_sound_read_func(void *ptr, size_t size, size_t nmemb, void *datasource)
+{
+	BufferSource *s = (BufferSource *)datasource;
+	if (size == 0 || nmemb == 0)
+		return 0;
+	size_t request_size = size * nmemb;
+	size_t copied_size = MYMIN(s->len - s->cur_offset, request_size);
+	memcpy(ptr, s->buf + s->cur_offset, copied_size);
+	s->cur_offset += copied_size;
+	return copied_size / size;
+}""",
+    )
+    return t
+
+
 def patch_tile_cpp(t: str) -> str:
     t = replace(
         t,
@@ -3050,6 +3083,7 @@ patch("src/client/clientlauncher.cpp", patch_clientlauncher_cpp)
 patch("src/client/renderingengine.cpp", patch_renderingengine)
 patch("src/client/game.h", patch_game_h)
 patch("src/client/game.cpp", patch_game_cpp)
+patch("src/client/sound_openal.cpp", patch_sound_openal_cpp)
 patch("src/client/tile.cpp", patch_tile_cpp)
 patch("src/client/client.cpp", patch_client_cpp)
 patch("src/client/mesh_generator_thread.h", patch_mesh_h)

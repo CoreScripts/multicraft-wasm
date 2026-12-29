@@ -273,6 +273,21 @@ if not core.objects_inside_radius then
 		end
 	end
 end
+if core.register_lbm then
+	local register_lbm_orig = core.register_lbm
+	function core.register_lbm(def)
+		if type(def) == "table" and type(def.action) == "function" then
+			local action = def.action
+			def.action = function(pos, node, dtime_s, ...)
+				if dtime_s == nil then
+					dtime_s = 0
+				end
+				return action(pos, node, dtime_s, ...)
+			end
+		end
+		return register_lbm_orig(def)
+	end
+end
 LUA
 printf '\ndofile(core.get_builtin_path() .. "common" .. DIR_DELIM .. "wasm_compat.lua")\n' \
 	>> "$OUT/builtin/game/init.lua"

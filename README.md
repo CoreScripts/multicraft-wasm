@@ -80,7 +80,7 @@ Emscripten flags:
 
 Additional link-only flags required by the single-threaded main loop, GLES3
 client-side arrays, sound and static shell: `-sFULL_ES3=1
--sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=1048576 -lGL
+-sNO_EXIT_RUNTIME=1 -sINITIAL_MEMORY=268435456 -sSTACK_SIZE=8388608 -lGL
 -lopenal --shell-file=web/shell.html --preload-file=web-assets@/game`.
 OpenAL comes from Emscripten's built-in Web Audio implementation; libogg and
 libvorbis are built as wasm32 static libraries with `-fwasm-exceptions` so

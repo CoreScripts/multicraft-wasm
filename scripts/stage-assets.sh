@@ -263,6 +263,16 @@ if not core.dir_to_fourdir then
 		return z >= 0 and 0 or 2
 	end
 end
+if not core.objects_inside_radius then
+	function core.objects_inside_radius(pos, radius)
+		local objs = core.get_objects_inside_radius(pos, radius) or {}
+		local i = 0
+		return function()
+			i = i + 1
+			return objs[i]
+		end
+	end
+end
 LUA
 printf '\ndofile(core.get_builtin_path() .. "common" .. DIR_DELIM .. "wasm_compat.lua")\n' \
 	>> "$OUT/builtin/game/init.lua"
